@@ -57,6 +57,7 @@ export type AppPreferences = {
 export type MarkdownDocument = {
   fileName: string;
   filePath: string | null;
+  assetBasePath?: string | null;
   markdown: string;
   lastSavedMarkdown: string;
   lineEnding: MarkdownLineEnding;

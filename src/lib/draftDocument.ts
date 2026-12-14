@@ -109,9 +109,15 @@ export function normalizeDraftDocument(value: unknown, migrateLegacyTableCellBre
     ? normalizeMarkdownText(document.lastSavedMarkdown, { migrateLegacyTableCellBreaks }).markdown
     : normalized.markdown;
 
+  const filePath = typeof document.filePath === "string" && document.filePath ? simplifyLocalPath(document.filePath) : null;
+  const assetBasePath = !filePath && typeof document.assetBasePath === "string" && document.assetBasePath
+    ? simplifyLocalPath(document.assetBasePath)
+    : null;
+
   return {
     fileName: typeof document.fileName === "string" && document.fileName ? document.fileName : "Untitled.md",
-    filePath: typeof document.filePath === "string" && document.filePath ? simplifyLocalPath(document.filePath) : null,
+    filePath,
+    ...(assetBasePath ? { assetBasePath } : {}),
     markdown: normalized.markdown,
     lastSavedMarkdown,
     lineEnding: isMarkdownLineEnding(document.lineEnding) ? document.lineEnding : normalized.lineEnding,

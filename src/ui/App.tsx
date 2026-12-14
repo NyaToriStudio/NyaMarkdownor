@@ -197,7 +197,7 @@ import { diskChangeKind, diskNeedsReview } from "../lib/fileStats";
 import { getDocumentCursorPosition, getDocumentMetrics, type DocumentCursorPosition } from "../lib/documentMetrics";
 import { getScrollProgress, setScrollProgress } from "../lib/scrollSync";
 import { createEditorStateSnapshot, type EditorStateSnapshot } from "../lib/editorStateSnapshots";
-import { rewritePreviewImageSources } from "../lib/previewAssets";
+import { documentAssetBasePath, rewritePreviewImageSources } from "../lib/previewAssets";
 import { resolveLocalMarkdownLinkTarget } from "../lib/localMarkdownLinks";
 import { classifyPreviewLinkHref, previewAnchorIdCandidatesFromHref, shouldOpenPreviewLinkWithModifier } from "../lib/previewLinks";
 import { openExternalLink } from "../lib/externalLinks";
@@ -879,9 +879,10 @@ export function App() {
   const selectedTableCells = hasStructuredTableSelection(selectionSummary);
   const previewPending = shouldRenderPreview && ((autoPreviewEnabled && debouncedPreviewMarkdown !== documentState.markdown) || markdownRender.previewPending);
   const rawPreviewHtml = markdownRender.error ? `<p>${t("Preview render failed.")}</p>` : markdownRender.previewHtml || "<p></p>";
+  const activeDocumentAssetBasePath = documentAssetBasePath(documentState);
   const previewHtml = useMemo(
-    () => rewritePreviewImageSources(rawPreviewHtml, documentState.filePath),
-    [documentState.filePath, rawPreviewHtml]
+    () => rewritePreviewImageSources(rawPreviewHtml, activeDocumentAssetBasePath),
+    [activeDocumentAssetBasePath, rawPreviewHtml]
   );
   const previewInnerHtml = useMemo(() => ({ __html: previewHtml }), [previewHtml]);
   const findOptions = useMemo(() => ({ caseSensitive: findCaseSensitive, wholeWord: findWholeWord }), [findCaseSensitive, findWholeWord]);
@@ -5905,6 +5906,7 @@ export function App() {
       addDocumentTab({
         fileName: document.fileName,
         filePath: null,
+        assetBasePath: document.filePath,
         markdown: restored.markdown,
         lastSavedMarkdown: restored.markdown,
         lineEnding: restored.lineEnding,
@@ -6171,6 +6173,7 @@ export function App() {
     addDocumentTab({
       fileName: `Recovered ${snapshot.fileName}`,
       filePath: null,
+      ...(snapshot.filePath ? { assetBasePath: snapshot.filePath } : {}),
       markdown: snapshot.markdown,
       lastSavedMarkdown: snapshot.markdown,
       lineEnding: snapshot.lineEnding,
@@ -7900,9 +7903,9 @@ export function App() {
           {viewMode === "wysiwyg" ? (
             <Suspense fallback={<div className="editor-loading" role="status">{t("Loading visual editor")}</div>}>
               <RichMarkdownEditor
-                key={`${activeTab.id}:${documentState.filePath ?? "draft"}`}
+                key={`${activeTab.id}:${activeDocumentAssetBasePath ?? "draft"}`}
                 ref={richEditorRef}
-                documentFilePath={documentState.filePath}
+                documentFilePath={activeDocumentAssetBasePath}
                 markdown={documentState.markdown}
                 t={t}
                 onChange={(markdown, source) => updateRichMarkdown(activeTab.id, markdown, source)}

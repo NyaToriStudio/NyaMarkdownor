@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isRemoteOrSpecialImageSource, localImageSourceForRender, resolvePreviewImagePath, rewritePreviewImageSources } from "./previewAssets";
+import { documentAssetBasePath, isRemoteOrSpecialImageSource, localImageSourceForRender, resolvePreviewImagePath, rewritePreviewImageSources } from "./previewAssets";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -92,5 +92,40 @@ describe("preview image assets", () => {
     const html = "<h1>Notes</h1><p>No local image to rewrite.</p>";
 
     expect(rewritePreviewImageSources(html, "D:/notes/Draft.md", (path) => `asset://localhost/${path}`)).toBe(html);
+  });
+
+  it("uses filePath first and falls back to assetBasePath for backup drafts", () => {
+    expect(documentAssetBasePath({ filePath: "/notes/doc.md", assetBasePath: "/old/doc.md" })).toBe("/notes/doc.md");
+    expect(documentAssetBasePath({ filePath: null, assetBasePath: "/notes/doc.md" })).toBe("/notes/doc.md");
+    expect(documentAssetBasePath({ filePath: null, assetBasePath: null })).toBeNull();
+  });
+
+  it("rewrites absolute and file URL preview images even without a documentFilePath", () => {
+    const attributes = new Map<string, string>([["src", "file:///Users/demo/pics/cat.png"]]);
+    const image = {
+      getAttribute: (name: string) => attributes.get(name) ?? null,
+      setAttribute: (name: string, value: string) => {
+        attributes.set(name, value);
+      }
+    };
+    const wrapper = {
+      querySelectorAll: () => [image],
+      get innerHTML() {
+        return `<img src="${attributes.get("src")}" data-local-src="${attributes.get("data-local-src")}">`;
+      }
+    };
+    vi.stubGlobal("DOMParser", class {
+      parseFromString() {
+        return { body: { firstElementChild: wrapper } };
+      }
+    });
+
+    const rewritten = rewritePreviewImageSources(
+      '<img src="file:///Users/demo/pics/cat.png">',
+      null,
+      (path) => `asset://localhost${path}`
+    );
+
+    expect(rewritten).toBe('<img src="asset://localhost/Users/demo/pics/cat.png" data-local-src="/Users/demo/pics/cat.png">');
   });
 });

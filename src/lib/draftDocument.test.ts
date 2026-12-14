@@ -175,6 +175,22 @@ describe("draft document storage", () => {
     expect(record?.document).not.toHaveProperty("browserFileId");
   });
 
+  it("preserves assetBasePath for unsaved backup drafts and clears it when filePath is present", () => {
+    const backupDraft = createDraftDocumentRecord({
+      ...documentState,
+      filePath: null,
+      assetBasePath: "\\\\?\\D:\\notes\\Notes.md"
+    }, 123);
+    const savedDoc = createDraftDocumentRecord({
+      ...documentState,
+      filePath: "D:/notes/Notes.md",
+      assetBasePath: "D:/old/Notes.md"
+    }, 123);
+
+    expect(parseDraftDocumentRecord(JSON.stringify(backupDraft))?.document.assetBasePath).toBe("D:\\notes\\Notes.md");
+    expect(parseDraftDocumentRecord(JSON.stringify(savedDoc))?.document).not.toHaveProperty("assetBasePath");
+  });
+
   it("does not throw when draft persistence is unavailable", () => {
     vi.stubGlobal("localStorage", createStorageMock({ setThrows: true }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);

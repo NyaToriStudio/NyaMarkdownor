@@ -1,4 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import type { MarkdownDocument } from "../types";
 import { isTauriRuntime } from "./fileIo";
 
 export type PreviewFileSrcConverter = (filePath: string) => string;
@@ -8,12 +9,16 @@ type SplitImageSource = {
   suffix: string;
 };
 
+export function documentAssetBasePath(document: Pick<MarkdownDocument, "filePath" | "assetBasePath">): string | null {
+  return document.filePath ?? document.assetBasePath ?? null;
+}
+
 export function rewritePreviewImageSources(
   html: string,
   documentFilePath: string | null,
   converter?: PreviewFileSrcConverter
 ): string {
-  if (!html || !documentFilePath) return html;
+  if (!html) return html;
   if (!/<img\b/i.test(html)) return html;
 
   const fileSrcConverter = converter ?? (isTauriRuntime() ? convertFileSrc : null);

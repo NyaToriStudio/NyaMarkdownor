@@ -1,4 +1,6 @@
+/// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
+import cargoToml from "../../src-tauri/Cargo.toml?raw";
 import packageJson from "../../package.json";
 import tauriDevConfig from "../../src-tauri/tauri.dev.conf.json";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
@@ -44,5 +46,16 @@ describe("desktop development configuration", () => {
 
     expect(mainWindow?.minWidth).toBeLessThanOrEqual(450);
     expect(mainWindow?.minHeight).toBeLessThanOrEqual(480);
+  });
+
+  it("enables the Tauri asset protocol and CSP for local Markdown images", () => {
+    expect(cargoToml).toMatch(/tauri\s*=\s*\{[^}]*features\s*=\s*\[[^\]]*"protocol-asset"[^\]]*\]/);
+    expect(tauriConfig.app.security.assetProtocol).toEqual({
+      enable: true,
+      scope: ["**"]
+    });
+    expect(tauriConfig.app.security.csp).toContain("asset:");
+    expect(tauriConfig.app.security.csp).toContain("http://asset.localhost");
+    expect(tauriConfig.app.security.csp).toContain("https://asset.localhost");
   });
 });
