@@ -101,6 +101,10 @@ jobs:
         with:
           workspaces: "src-tauri -> target"
       - run: npm ci
+      - name: Configure macOS ad-hoc signing
+        if: runner.os == 'macOS'
+        shell: bash
+        run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
       - name: Build installer
         env:
           NYAMARKDOWNOR_VERSION: ${{ needs.metadata.outputs.version }}
@@ -108,6 +112,13 @@ jobs:
           NYAMARKDOWNOR_BUILD_DATE: ${{ needs.metadata.outputs.build_date }}
           NYAMARKDOWNOR_UPDATE_REPOSITORY: ${{ github.repository }}
         run: npm run desktop:build -- --bundles ${{ matrix.bundles }} -- --locked
+      - name: Verify macOS app signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app_path="$(find src-tauri/target/release/bundle/macos -maxdepth 2 -name '*.app' -print -quit)"
+          test -n "${app_path}" || { echo "No macOS .app bundle found." >&2; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "${app_path}"
       - name: Collect Windows installers
         if: runner.os == 'Windows'
         shell: pwsh
