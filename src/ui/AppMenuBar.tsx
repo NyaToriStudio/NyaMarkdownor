@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronRight, Menu } from "lucide-react";
 
 export type AppMenuItem =
   | {
@@ -27,33 +27,34 @@ type AppMenuBarProps = {
   /** Built on demand so the items reflect the state when the menu opens. */
   getItems: (menuId: string) => AppMenuItem[];
   ariaLabel: string;
+  buttonTitle?: string;
   trailing?: ReactNode;
 };
 
-export function AppMenuBar({ menus, getItems, ariaLabel, trailing }: AppMenuBarProps) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const barRef = useRef<HTMLDivElement | null>(null);
-  const triggerRefs = useRef(new Map<string, HTMLButtonElement>());
-  const menuRef = useRef<HTMLDivElement | null>(null);
+export function AppMenuBar({ menus, getItems, ariaLabel, buttonTitle, trailing }: AppMenuBarProps) {
+  const [open, setOpen] = useState(false);
+  const [activeMenuId, setActiveMenuId] = useState<string>(() => menus[0]?.id ?? "file");
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const itemsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!openMenuId) return undefined;
+    if (!open) return undefined;
 
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (event.target instanceof Node && barRef.current?.contains(event.target)) return;
-      setOpenMenuId(null);
+      if (event.target instanceof Node && containerRef.current?.contains(event.target)) return;
+      setOpen(false);
     };
-    const closeOnBlur = () => setOpenMenuId(null);
-    // A menu opened with the mouse leaves focus in the editor; one opened from
-    // the keyboard returns focus to its trigger.
+    const closeOnBlur = () => setOpen(false);
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      const focusInMenu = Boolean(barRef.current?.contains(document.activeElement));
-      setOpenMenuId(null);
-      if (focusInMenu) triggerRefs.current.get(openMenuId)?.focus();
+      const focusInside = Boolean(containerRef.current?.contains(document.activeElement));
+      setOpen(false);
+      if (focusInside) triggerRef.current?.focus();
     };
+
     window.addEventListener("pointerdown", closeOnOutsidePointer, true);
     window.addEventListener("keydown", closeOnEscape, true);
     window.addEventListener("blur", closeOnBlur);
@@ -62,43 +63,46 @@ export function AppMenuBar({ menus, getItems, ariaLabel, trailing }: AppMenuBarP
       window.removeEventListener("keydown", closeOnEscape, true);
       window.removeEventListener("blur", closeOnBlur);
     };
-  }, [openMenuId]);
+  }, [open]);
 
-  const items = openMenuId ? getItems(openMenuId) : [];
-
-  function openAdjacentMenu(offset: number) {
-    const index = menus.findIndex((menu) => menu.id === openMenuId);
-    const next = menus[(index + offset + menus.length) % menus.length];
-    if (!next) return;
-    setOpenMenuId(next.id);
-    focusFirstItemSoon();
-  }
-
-  function focusFirstItemSoon() {
-    window.requestAnimationFrame(() => menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus());
-  }
+  const currentMenu = menus.find((menu) => menu.id === activeMenuId) ?? menus[0];
+  const items = open && currentMenu ? getItems(currentMenu.id) : [];
 
   function runItem(item: Extract<AppMenuItem, { type: "item" }>) {
     if (item.disabled) return;
-    setOpenMenuId(null);
+    setOpen(false);
     void item.run();
   }
 
-  function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, menuId: string) {
+  function focusFirstItemSoon() {
+    window.requestAnimationFrame(() => itemsRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus());
+  }
+
+  function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      setOpenMenuId(menuId);
+      setOpen(true);
       focusFirstItemSoon();
-    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      const index = menus.findIndex((menu) => menu.id === menuId);
-      const next = menus[(index + (event.key === "ArrowRight" ? 1 : -1) + menus.length) % menus.length];
-      if (next) triggerRefs.current.get(next.id)?.focus();
     }
   }
 
-  function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+  function handleCategoryKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      const next = menus[(index + 1) % menus.length];
+      if (next) setActiveMenuId(next.id);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      const prev = menus[(index - 1 + menus.length) % menus.length];
+      if (prev) setActiveMenuId(prev.id);
+    } else if (event.key === "ArrowRight" || event.key === "Enter") {
+      event.preventDefault();
+      focusFirstItemSoon();
+    }
+  }
+
+  function handleItemsKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const buttons = Array.from(itemsRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
 
     switch (event.key) {
@@ -118,86 +122,91 @@ export function AppMenuBar({ menus, getItems, ariaLabel, trailing }: AppMenuBarP
         event.preventDefault();
         buttons.at(-1)?.focus();
         break;
-      case "ArrowRight":
-        event.preventDefault();
-        openAdjacentMenu(1);
-        break;
-      case "ArrowLeft":
-        event.preventDefault();
-        openAdjacentMenu(-1);
-        break;
       case "Tab":
-        setOpenMenuId(null);
+        setOpen(false);
         break;
     }
   }
 
   return (
-    <div className="app-menubar" ref={barRef}>
-      <div className="app-menubar-menus" role="menubar" aria-label={ariaLabel}>
-        {menus.map((menu) => {
-          const open = menu.id === openMenuId;
-          return (
-            <div className="app-menu" key={menu.id}>
-              <button
-                ref={(element) => {
-                  if (element) triggerRefs.current.set(menu.id, element);
-                  else triggerRefs.current.delete(menu.id);
-                }}
-                className={open ? "app-menu-trigger open" : "app-menu-trigger"}
-                type="button"
-                role="menuitem"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                // Keep the editor selection while a menu is used.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setOpenMenuId(open ? null : menu.id)}
-                onPointerEnter={() => {
-                  if (openMenuId && !open) setOpenMenuId(menu.id);
-                }}
-                onKeyDown={(event) => handleTriggerKeyDown(event, menu.id)}
-              >
-                {menu.label}
-              </button>
-              {open && (
-                <div
-                  ref={menuRef}
-                  className="app-menu-popup"
-                  role="menu"
-                  aria-label={menu.label}
-                  onKeyDown={handleMenuKeyDown}
-                  onMouseDown={(event) => event.preventDefault()}
-                >
-                  {items.map((item) => {
-                    if (item.type === "separator") return <div key={item.id} className="app-menu-separator" role="separator" />;
-                    if (item.type === "label") return <div key={item.id} className="app-menu-label" role="presentation">{item.label}</div>;
+    <div className="app-menu-compact" ref={containerRef}>
+      <button
+        ref={triggerRef}
+        className={open ? "chrome-icon-button active" : "chrome-icon-button"}
+        type="button"
+        aria-label={ariaLabel}
+        title={buttonTitle ?? ariaLabel}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setOpen((current) => !current)}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        <Menu size={15} />
+      </button>
 
-                    const checkable = item.checked !== undefined;
-                    return (
-                      <button
-                        key={item.id}
-                        className={item.danger ? "app-menu-item danger" : "app-menu-item"}
-                        type="button"
-                        role={checkable ? "menuitemcheckbox" : "menuitem"}
-                        aria-checked={checkable ? item.checked : undefined}
-                        disabled={item.disabled}
-                        onClick={() => runItem(item)}
-                      >
-                        <span className="app-menu-item-icon" aria-hidden="true">
-                          {checkable ? (item.checked ? <Check /> : null) : item.icon}
-                        </span>
-                        <span className="app-menu-item-label">{item.label}</span>
-                        {item.shortcut && <kbd className="app-menu-item-shortcut">{item.shortcut}</kbd>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {trailing && <div className="app-menubar-trailing">{trailing}</div>}
+      {open && (
+        <div
+          className="app-menu-popover"
+          role="menu"
+          aria-label={ariaLabel}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <div className="app-menu-categories" role="tablist" aria-orientation="vertical">
+            {menus.map((menu, index) => {
+              const active = menu.id === currentMenu?.id;
+              return (
+                <button
+                  key={menu.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={active ? "app-menu-category active" : "app-menu-category"}
+                  onPointerEnter={() => setActiveMenuId(menu.id)}
+                  onClick={() => setActiveMenuId(menu.id)}
+                  onKeyDown={(event) => handleCategoryKeyDown(event, index)}
+                >
+                  <span>{menu.label}</span>
+                  <ChevronRight size={13} />
+                </button>
+              );
+            })}
+            {trailing && <div className="app-menu-popover-footer">{trailing}</div>}
+          </div>
+
+          <div
+            ref={itemsRef}
+            className="app-menu-items"
+            role="menu"
+            aria-label={currentMenu?.label ?? ariaLabel}
+            onKeyDown={handleItemsKeyDown}
+          >
+            {items.map((item) => {
+              if (item.type === "separator") return <div key={item.id} className="app-menu-separator" role="separator" />;
+              if (item.type === "label") return <div key={item.id} className="app-menu-label" role="presentation">{item.label}</div>;
+
+              const checkable = item.checked !== undefined;
+              return (
+                <button
+                  key={item.id}
+                  className={item.danger ? "app-menu-item danger" : "app-menu-item"}
+                  type="button"
+                  role={checkable ? "menuitemcheckbox" : "menuitem"}
+                  aria-checked={checkable ? item.checked : undefined}
+                  disabled={item.disabled}
+                  onClick={() => runItem(item)}
+                >
+                  <span className="app-menu-item-icon" aria-hidden="true">
+                    {checkable ? (item.checked ? <Check /> : null) : item.icon}
+                  </span>
+                  <span className="app-menu-item-label">{item.label}</span>
+                  {item.shortcut && <kbd className="app-menu-item-shortcut">{item.shortcut}</kbd>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

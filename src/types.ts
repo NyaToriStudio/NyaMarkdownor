@@ -2,6 +2,8 @@ export type ViewMode = "focus" | "split" | "preview" | "wysiwyg";
 
 export type ThemeMode = "light" | "dark";
 
+export type ChromeStyle = "workbench" | "writing";
+
 export type LanguagePreference = "system" | "zh-CN" | "en";
 
 export type AppLocale = Exclude<LanguagePreference, "system">;
@@ -40,6 +42,8 @@ export type BackupPreferences = {
 export type AppPreferences = {
   viewMode: ViewMode;
   theme: ThemeMode;
+  chromeStyle: ChromeStyle;
+  formatToolbarVisible: boolean;
   language: LanguagePreference;
   sidebarVisible: boolean;
   sidebarPage: SidebarPage;

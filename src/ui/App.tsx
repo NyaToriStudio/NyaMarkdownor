@@ -64,6 +64,7 @@ import {
   TextSelect,
   TextCursorInput,
   Trash2,
+  Type,
   Redo2,
   Undo2,
   X
@@ -72,7 +73,7 @@ import { redo as redoCodeMirror, undo as undoCodeMirror } from "@codemirror/comm
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { AppMenuBar, type AppMenu, type AppMenuItem } from "./AppMenuBar";
-import { FormatToolbar } from "./FormatToolbar";
+import { FormatToolbar, ViewModeSwitch } from "./FormatToolbar";
 import type { SettingsCategoryId } from "./SettingsDialog";
 import { EMPTY_FORMAT_STATE, type FormatState } from "../lib/formatState";
 import type { RichTablePosition } from "../lib/richTableGrid";
@@ -80,7 +81,7 @@ import { richTableCursor, sourceTableCursor, tableActionAvailability } from "../
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import type { BackupPreferences, Heading, LanguagePreference, MarkdownDocument, MarkdownFileStats, MarkdownTable, PaneLayout, SidebarPage, TableAlignment, TableBlock, TableHeightMode, ThemeMode, ViewMode, WorkspaceFile, WorkspaceListing } from "../types";
+import type { BackupPreferences, ChromeStyle, Heading, LanguagePreference, MarkdownDocument, MarkdownFileStats, MarkdownTable, PaneLayout, SidebarPage, TableAlignment, TableBlock, TableHeightMode, ThemeMode, ViewMode, WorkspaceFile, WorkspaceListing } from "../types";
 import { MarkdownEditor } from "./MarkdownEditor";
 import type { RichMarkdownEditorHandle } from "./RichMarkdownEditor";
 import { extractHeadings, markdownRangesToClipboardPayload, markdownRangesToTableCsv, markdownRangesToTableMarkdown, markdownRangesToTableTsv, markdownTableSliceToClipboardPayload, markdownTableSliceToCsv, markdownTableSliceToMarkdown, markdownTableSliceToTsv, referenceLabelsFromMarkdown } from "../lib/markdown";
@@ -500,6 +501,11 @@ export function App() {
   const [closedTabs, setClosedTabs] = useState<DocumentTab[]>([]);
   const [viewMode, setViewModeState] = useState<ViewMode>(initialPreferences.viewMode);
   const [theme, setThemeState] = useState<ThemeMode>(initialPreferences.theme);
+  const [chromeStyle, setChromeStyleState] = useState<ChromeStyle>(initialPreferences.chromeStyle);
+  const [formatToolbarVisible, setFormatToolbarVisibleState] = useState<boolean>(initialPreferences.formatToolbarVisible);
+  const [tabListOverflowing, setTabListOverflowing] = useState(false);
+  const [tabListPopoverStyle, setTabListPopoverStyle] = useState<{ left: number; top: number } | null>(null);
+  const workbenchSnapshotRef = useRef<{ sidebarVisible: boolean; viewMode: ViewMode } | null>(null);
   const [language, setLanguageState] = useState<LanguagePreference>(initialPreferences.language);
   const [sidebarVisible, setSidebarVisibleState] = useState(initialPreferences.sidebarVisible);
   const [sidebarPage, setSidebarPage] = useState<SidebarPage>(initialPreferences.sidebarPage);
@@ -924,6 +930,8 @@ export function App() {
           const preferences = desktopPreferencesRecord.preferences;
           setViewModeState(preferences.viewMode);
           setThemeState(preferences.theme);
+          setChromeStyleState(preferences.chromeStyle);
+          setFormatToolbarVisibleState(preferences.formatToolbarVisible);
           setLanguageState(preferences.language);
           setSidebarVisibleState(preferences.sidebarVisible);
           setSidebarPage(preferences.sidebarPage);
@@ -1110,11 +1118,29 @@ export function App() {
   }, [activeTabId, tabOrderKey]);
 
   useEffect(() => {
+    const element = tabListRef.current;
+    if (!element) return undefined;
+
+    const updateOverflow = () => {
+      setTabListOverflowing(element.scrollWidth > element.clientWidth + 2);
+    };
+
+    updateOverflow();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateOverflow) : null;
+    observer?.observe(element);
+    window.addEventListener("resize", updateOverflow);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", updateOverflow);
+    };
+  }, [tabs.length, tabOrderKey, chromeStyle]);
+
+  useEffect(() => {
     if (!desktopProfileReady) return;
 
-    const nextPreferences = { viewMode, theme, language, sidebarVisible, sidebarPage, autoSave, backup: backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout };
+    const nextPreferences = { viewMode, theme, chromeStyle, formatToolbarVisible, language, sidebarVisible, sidebarPage, autoSave, backup: backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout };
     savePreferences(nextPreferences);
-  }, [desktopProfileReady, viewMode, theme, language, sidebarVisible, sidebarPage, autoSave, backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout]);
+  }, [desktopProfileReady, viewMode, theme, chromeStyle, formatToolbarVisible, language, sidebarVisible, sidebarPage, autoSave, backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout]);
 
   useEffect(() => {
     paneLayoutRef.current = paneLayout;
@@ -7324,6 +7350,10 @@ export function App() {
           menuItem("sidebar-outline", "Outline", () => showSidebarPage("outline"), { checked: sidebarVisible && sidebarPage === "outline" }),
           menuItem("sidebar-files", "Files", () => showSidebarPage("files"), { checked: sidebarVisible && sidebarPage === "files" }),
           menuItem("sidebar-history", "Version history", () => showSidebarPage("recovery"), { checked: sidebarVisible && sidebarPage === "recovery" }),
+          menuSeparator("view-chrome"),
+          menuItem("chrome-workbench", "Workbench Mode", () => applyChromeStyle("workbench"), { checked: chromeStyle === "workbench" }),
+          menuItem("chrome-writing", "Writing Mode", () => applyChromeStyle("writing"), { checked: chromeStyle === "writing" }),
+          menuItem("toggle-format-toolbar", "Formatting Toolbar", () => setFormatToolbarVisibleState((current) => !current), { checked: formatToolbarVisible }),
           menuSeparator("view-appearance"),
           menuItem("dark-theme", "Dark Theme", toggleTheme, { checked: theme === "dark" }),
           menuItem("update-preview", "Update Preview", updateManualPreview, { disabled: autoPreviewEnabled }),
@@ -7340,11 +7370,57 @@ export function App() {
     }
   }
 
+  function applyChromeStyle(nextStyle: ChromeStyle) {
+    if (nextStyle === chromeStyle) return;
+    if (nextStyle === "writing") {
+      workbenchSnapshotRef.current = { sidebarVisible, viewMode };
+      setChromeStyleState("writing");
+      setFormatToolbarVisibleState(false);
+      setSidebarVisibleState(false);
+      if (viewMode === "split") {
+        setViewMode("wysiwyg");
+      }
+      return;
+    }
+
+    const restored = workbenchSnapshotRef.current;
+    setChromeStyleState("workbench");
+    setFormatToolbarVisibleState(true);
+    setSidebarVisibleState(restored?.sidebarVisible ?? true);
+    if (restored?.viewMode) {
+      setViewMode(restored.viewMode);
+    }
+  }
+
+  function toggleChromeStyle() {
+    applyChromeStyle(chromeStyle === "writing" ? "workbench" : "writing");
+  }
+
+  function toggleTabListPopover() {
+    setTabListOpen((current) => {
+      if (current) {
+        setTabListPopoverStyle(null);
+        return false;
+      }
+      const rect = tabListMenuRef.current?.getBoundingClientRect();
+      if (rect) {
+        const popoverWidth = Math.min(340, window.innerWidth - 16);
+        const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - popoverWidth - 8));
+        setTabListPopoverStyle({ left: clampedLeft, top: rect.bottom + 6 });
+      } else {
+        setTabListPopoverStyle(null);
+      }
+      return true;
+    });
+  }
+
   return (
     <div
       ref={appShellRef}
       className={dropOverlayActive ? "app-shell drop-active" : "app-shell"}
       data-view={viewMode}
+      data-chrome={chromeStyle}
+      data-toolbar={formatToolbarVisible ? "visible" : "hidden"}
       data-markup={softSyntax ? "soft" : "source"}
       data-density={editorDensity}
       data-table-height={tableHeightMode}
@@ -7366,41 +7442,41 @@ export function App() {
         </div>
       )}
       <header className="app-chrome">
-        <AppMenuBar
-          menus={appMenus}
-          getItems={appMenuItems}
-          ariaLabel={t("Application menu")}
-          trailing={desktopRuntime ? undefined : <span className="app-menubar-runtime">{runtimeSubtitle}</span>}
-        />
-        <FormatToolbar
-          t={t}
-          formatState={viewMode === "preview" ? EMPTY_FORMAT_STATE : formatState}
-          viewMode={viewMode}
-          sidebarVisible={sidebarVisible}
-          formattingAvailable={formattingAvailable}
-          onToggleSidebar={toggleSidebar}
-          onHistory={(action) => { runEditorHistoryAction(action); }}
-          onTextCommand={runTextCommand}
-          onBlockCommand={runBlockCommand}
-          onListIndentation={runListIndentation}
-          onInsertTable={openInsertTableDialog}
-          onInsertImage={() => void insertLocalImageReferences()}
-          onViewModeChange={setViewMode}
-          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        />
-      </header>
+        <div className="app-topbar">
+          <div className="app-topbar-leading">
+            <AppMenuBar
+              menus={appMenus}
+              getItems={appMenuItems}
+              ariaLabel={t("Application menu")}
+              buttonTitle={t("Menu")}
+              trailing={desktopRuntime ? undefined : <span className="app-menubar-runtime">{runtimeSubtitle}</span>}
+            />
+            <button
+              className={sidebarVisible ? "chrome-icon-button active" : "chrome-icon-button"}
+              type="button"
+              aria-label={t(sidebarVisible ? "Hide sidebar" : "Show sidebar")}
+              aria-pressed={sidebarVisible}
+              title={`${t(sidebarVisible ? "Hide sidebar" : "Show sidebar")} (Ctrl+Shift+\\)`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={toggleSidebar}
+            >
+              <PanelLeft size={15} />
+            </button>
+          </div>
 
-      <nav className="tabstrip" aria-label={t("Open documents")}>
-        <button
-          className="tab-scroll-control"
-          type="button"
-          aria-label={t("Scroll tabs left")}
-          title={t("Scroll tabs left")}
-          onClick={() => scrollTabList(-1)}
-        >
-          <ArrowLeft size={15} />
-        </button>
-        <div className="tab-list" ref={tabListRef} role="tablist">
+          <nav className="tabstrip" aria-label={t("Open documents")}>
+            {tabListOverflowing && (
+              <button
+                className="tab-scroll-control"
+                type="button"
+                aria-label={t("Scroll tabs left")}
+                title={t("Scroll tabs left")}
+                onClick={() => scrollTabList(-1)}
+              >
+                <ArrowLeft size={14} />
+              </button>
+            )}
+            <div className="tab-list" ref={tabListRef} role="tablist">
           {tabs.map((tab) => {
             const tabDirty = isDocumentDirty(tab.document);
             const active = tab.id === activeTab.id;
@@ -7511,12 +7587,17 @@ export function App() {
             aria-haspopup="menu"
             aria-expanded={tabListOpen}
             title={t("Open tab list")}
-            onClick={() => setTabListOpen((current) => !current)}
+            onClick={toggleTabListPopover}
           >
-            <ListFilter size={15} />
+            <ListFilter size={14} />
           </button>
           {tabListOpen && (
-            <div className="tab-list-popover" role="menu" aria-label={t("Open documents")}>
+            <div
+              className="tab-list-popover"
+              role="menu"
+              aria-label={t("Open documents")}
+              style={tabListPopoverStyle ? { left: tabListPopoverStyle.left, top: tabListPopoverStyle.top } : undefined}
+            >
               {tabs.map((tab) => {
                 const tabDisplayName = displayMarkdownDocumentName(tab.document);
                 const active = tab.id === activeTab.id;
@@ -7557,25 +7638,68 @@ export function App() {
             </div>
           )}
         </div>
-        <button
-          className="tab-scroll-control"
-          type="button"
-          aria-label={t("Scroll tabs right")}
-          title={t("Scroll tabs right")}
-          onClick={() => scrollTabList(1)}
-        >
-          <ArrowRight size={15} />
-        </button>
-        <button
-          className="tab-new"
-          type="button"
-          aria-label={t(desktopLocalFilesAvailable ? "New File" : "New Draft Tab")}
-          title={t(desktopLocalFilesAvailable ? "New File" : "New Draft Tab")}
-          onClick={newPrimaryDocument}
-        >
-          <Plus size={15} />
-        </button>
-      </nav>
+            {tabListOverflowing && (
+              <button
+                className="tab-scroll-control"
+                type="button"
+                aria-label={t("Scroll tabs right")}
+                title={t("Scroll tabs right")}
+                onClick={() => scrollTabList(1)}
+              >
+                <ArrowRight size={14} />
+              </button>
+            )}
+            <button
+              className="tab-new"
+              type="button"
+              aria-label={t(desktopLocalFilesAvailable ? "New File" : "New Draft Tab")}
+              title={t(desktopLocalFilesAvailable ? "New File" : "New Draft Tab")}
+              onClick={newPrimaryDocument}
+            >
+              <Plus size={14} />
+            </button>
+          </nav>
+
+          <div className="app-topbar-trailing">
+            <ViewModeSwitch t={t} viewMode={viewMode} onViewModeChange={setViewMode} />
+            <button
+              className={formatToolbarVisible ? "chrome-icon-button active" : "chrome-icon-button"}
+              type="button"
+              aria-label={t(formatToolbarVisible ? "Hide Formatting Toolbar" : "Show Formatting Toolbar")}
+              aria-pressed={formatToolbarVisible}
+              title={t(formatToolbarVisible ? "Hide Formatting Toolbar" : "Show Formatting Toolbar")}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setFormatToolbarVisibleState((current) => !current)}
+            >
+              <Type size={15} />
+            </button>
+            <button
+              className="chrome-icon-button"
+              type="button"
+              aria-label={t("Command palette")}
+              title={`${t("Command palette")} (Ctrl+Shift+P)`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setCommandPaletteOpen(true)}
+            >
+              <Command size={15} />
+            </button>
+          </div>
+        </div>
+
+        {formatToolbarVisible && (
+          <FormatToolbar
+            t={t}
+            formatState={viewMode === "preview" ? EMPTY_FORMAT_STATE : formatState}
+            formattingAvailable={formattingAvailable}
+            onHistory={(action) => { runEditorHistoryAction(action); }}
+            onTextCommand={runTextCommand}
+            onBlockCommand={runBlockCommand}
+            onListIndentation={runListIndentation}
+            onInsertTable={openInsertTableDialog}
+            onInsertImage={() => void insertLocalImageReferences()}
+          />
+        )}
+      </header>
 
       {tableContextMenu && (
         <div
@@ -8208,6 +8332,14 @@ export function App() {
           )}
           <span title={t("Line endings used when saving")}>{documentState.lineEnding === "crlf" ? "CRLF" : "LF"}</span>
           <span className={dirty ? "statusbar-dirty" : "statusbar-saved"}>{translateUiText(locale, sessionEditStatusLabel)}</span>
+          <button
+            className="statusbar-chrome-toggle"
+            type="button"
+            title={t(chromeStyle === "writing" ? "Switch to Workbench Mode" : "Switch to Writing Mode")}
+            onClick={toggleChromeStyle}
+          >
+            {t(chromeStyle === "writing" ? "Writing" : "Workbench")}
+          </button>
         </div>
       </footer>
 

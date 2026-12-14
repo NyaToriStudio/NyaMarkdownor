@@ -917,7 +917,18 @@ const zhCN: Record<string, string> = {
   "HTML table": "HTML 表格",
   "Markdown table": "Markdown 表格",
   "space-aligned table": "空格对齐表格",
-  "lines": "行"
+  "lines": "行",
+  "Menu": "菜单",
+  "Workbench Mode": "工作台模式",
+  "Writing Mode": "专注写作模式",
+  "Workbench": "工作台",
+  "Writing": "专注写作",
+  "Switch to Writing Mode": "切换到专注写作模式",
+  "Switch to Workbench Mode": "切换到工作台模式",
+  "Formatting Toolbar": "格式工具栏",
+  "Show Formatting Toolbar": "显示格式工具栏",
+  "Hide Formatting Toolbar": "隐藏格式工具栏",
+  "Interface Style": "界面风格"
 };
 
 export function resolveAppLocale(

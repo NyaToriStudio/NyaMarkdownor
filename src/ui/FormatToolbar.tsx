@@ -3,7 +3,6 @@ import {
   Bold,
   ChevronDown,
   Code2,
-  Command,
   ImagePlus,
   IndentDecrease,
   IndentIncrease,
@@ -13,7 +12,6 @@ import {
   ListChecks,
   ListOrdered,
   Minus,
-  PanelLeft,
   Redo2,
   SquareCode,
   Strikethrough,
@@ -29,18 +27,13 @@ import type { ViewMode } from "../types";
 type FormatToolbarProps = {
   t: Translator;
   formatState: FormatState;
-  viewMode: ViewMode;
-  sidebarVisible: boolean;
   formattingAvailable: boolean;
-  onToggleSidebar: () => void;
   onHistory: (action: "undo" | "redo") => void;
   onTextCommand: (command: MarkdownTextCommand) => void;
   onBlockCommand: (command: MarkdownBlockCommand) => void;
   onListIndentation: (direction: MarkdownListIndentDirection) => void;
   onInsertTable: () => void;
   onInsertImage: () => void;
-  onViewModeChange: (mode: ViewMode) => void;
-  onOpenCommandPalette: () => void;
 };
 
 const BLOCK_STYLES: Array<{ style: BlockStyle; label: string }> = [
@@ -61,33 +54,52 @@ const VIEW_MODES: Array<{ mode: ViewMode; label: string; shortcut: string }> = [
   { mode: "preview", label: "Preview", shortcut: "Ctrl+3" }
 ];
 
+export function ViewModeSwitch({
+  t,
+  viewMode,
+  onViewModeChange
+}: {
+  t: Translator;
+  viewMode: ViewMode;
+  onViewModeChange: (mode: ViewMode) => void;
+}) {
+  return (
+    <div className="view-switch" role="radiogroup" aria-label={t("Choose view")}>
+      {VIEW_MODES.map((entry) => (
+        <button
+          key={entry.mode}
+          type="button"
+          role="radio"
+          aria-checked={viewMode === entry.mode}
+          className={viewMode === entry.mode ? "active" : undefined}
+          title={`${t(entry.label)} (${entry.shortcut})`}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onViewModeChange(entry.mode)}
+        >
+          {t(entry.label)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function FormatToolbar({
   t,
   formatState,
-  viewMode,
-  sidebarVisible,
   formattingAvailable,
-  onToggleSidebar,
   onHistory,
   onTextCommand,
   onBlockCommand,
   onListIndentation,
   onInsertTable,
-  onInsertImage,
-  onViewModeChange,
-  onOpenCommandPalette
+  onInsertImage
 }: FormatToolbarProps) {
   const disabled = !formattingAvailable;
   const currentStyle = BLOCK_STYLES.find((entry) => entry.style === formatState.block) ?? BLOCK_STYLES[0];
 
   return (
     <div className="format-toolbar" role="toolbar" aria-label={t("Formatting")}>
-      {/* Formatting tools scroll in narrow windows; the view switch stays visible. */}
       <div className="format-toolbar-tools">
-        <ToolButton label={t(sidebarVisible ? "Hide sidebar" : "Show sidebar")} shortcut={"Ctrl+Shift+\\"} active={sidebarVisible} onClick={onToggleSidebar}>
-          <PanelLeft />
-        </ToolButton>
-        <Divider />
         <ToolButton label={t("Undo")} shortcut="Ctrl+Z" disabled={disabled} onClick={() => onHistory("undo")}><Undo2 /></ToolButton>
         <ToolButton label={t("Redo")} shortcut="Ctrl+Y" disabled={disabled} onClick={() => onHistory("redo")}><Redo2 /></ToolButton>
         <Divider />
@@ -123,24 +135,6 @@ export function FormatToolbar({
         <ToolButton label={t("Code block")} disabled={disabled} active={formatState.block === "code-block"} onClick={() => onBlockCommand("code-block")}><SquareCode /></ToolButton>
         <ToolButton label={t("Horizontal rule")} disabled={disabled} onClick={() => onBlockCommand("horizontal-rule")}><Minus /></ToolButton>
       </div>
-
-      <div className="view-switch" role="radiogroup" aria-label={t("Choose view")}>
-        {VIEW_MODES.map((entry) => (
-          <button
-            key={entry.mode}
-            type="button"
-            role="radio"
-            aria-checked={viewMode === entry.mode}
-            className={viewMode === entry.mode ? "active" : undefined}
-            title={`${t(entry.label)} (${entry.shortcut})`}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onViewModeChange(entry.mode)}
-          >
-            {t(entry.label)}
-          </button>
-        ))}
-      </div>
-      <ToolButton label={t("Command palette")} shortcut="Ctrl+Shift+P" onClick={onOpenCommandPalette}><Command /></ToolButton>
     </div>
   );
 }

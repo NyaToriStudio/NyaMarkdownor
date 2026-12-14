@@ -587,24 +587,25 @@ function createEditorExtensions({
         padding: "var(--editor-scroll-padding) 0 90px"
       },
       ".cm-content": {
-        maxWidth: "var(--editor-content-width)",
-        margin: "0 auto",
-        padding: "0 34px",
+        padding: "0 24px",
         caretColor: "var(--accent)"
       },
       ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
         background: "var(--selection)"
       },
       ".cm-activeLine": {
-        background: "transparent"
+        background: "var(--active-line)"
       },
       ".cm-activeLineGutter": {
-        background: "transparent"
+        background: "var(--active-line)",
+        color: "var(--text)",
+        fontWeight: "600"
       },
       ".cm-gutters": {
         background: "var(--editor-bg)",
-        color: "var(--muted)",
-        border: "0"
+        color: "var(--subtle)",
+        borderRight: "1px solid var(--line)",
+        paddingRight: "6px"
       },
       ".cm-focused": {
         outline: "none"

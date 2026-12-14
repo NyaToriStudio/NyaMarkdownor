@@ -33,7 +33,20 @@ describe("preferences", () => {
       theme: "dark"
     });
     expect(defaultPreferences).toMatchObject({
-      editorContentWidth: 85
+      editorContentWidth: 85,
+      chromeStyle: "workbench",
+      formatToolbarVisible: true
+    });
+  });
+
+  it("normalizes chromeStyle and formatToolbarVisible preferences", () => {
+    expect(normalizePreferences({ chromeStyle: "writing", formatToolbarVisible: false })).toMatchObject({
+      chromeStyle: "writing",
+      formatToolbarVisible: false
+    });
+    expect(normalizePreferences({ chromeStyle: "invalid" as never, formatToolbarVisible: "yes" as never })).toMatchObject({
+      chromeStyle: "workbench",
+      formatToolbarVisible: true
     });
   });
 

@@ -1,4 +1,4 @@
-import type { AppPreferences, BackupPreferences, EditorDensity, LanguagePreference, SidebarPage, TableHeightMode, ThemeMode, ViewMode } from "../types";
+import type { AppPreferences, BackupPreferences, ChromeStyle, EditorDensity, LanguagePreference, SidebarPage, TableHeightMode, ThemeMode, ViewMode } from "../types";
 import { queueDesktopStoreTextWrite, readDesktopStoreText } from "./desktopStore";
 import { defaultPaneLayout, normalizePaneLayout } from "./paneLayout";
 
@@ -34,6 +34,8 @@ export const defaultBackupPreferences: BackupPreferences = {
 export const defaultPreferences: AppPreferences = {
   viewMode: "split",
   theme: "light",
+  chromeStyle: "workbench",
+  formatToolbarVisible: true,
   language: "system",
   sidebarVisible: true,
   sidebarPage: "outline",
@@ -107,6 +109,8 @@ export function normalizePreferences(value: PreferencesInput): AppPreferences {
   return {
     viewMode: isViewMode(value.viewMode) ? value.viewMode : defaultPreferences.viewMode,
     theme: isThemeMode(value.theme) ? value.theme : defaultPreferences.theme,
+    chromeStyle: isChromeStyle(value.chromeStyle) ? value.chromeStyle : defaultPreferences.chromeStyle,
+    formatToolbarVisible: typeof value.formatToolbarVisible === "boolean" ? value.formatToolbarVisible : defaultPreferences.formatToolbarVisible,
     language: isLanguagePreference(value.language) ? value.language : defaultPreferences.language,
     sidebarVisible: typeof value.sidebarVisible === "boolean" ? value.sidebarVisible : defaultPreferences.sidebarVisible,
     sidebarPage: isSidebarPage(value.sidebarPage) ? value.sidebarPage : defaultPreferences.sidebarPage,
@@ -179,6 +183,10 @@ function isViewMode(value: unknown): value is ViewMode {
 
 function isThemeMode(value: unknown): value is ThemeMode {
   return value === "light" || value === "dark";
+}
+
+function isChromeStyle(value: unknown): value is ChromeStyle {
+  return value === "workbench" || value === "writing";
 }
 
 function isLanguagePreference(value: unknown): value is LanguagePreference {
