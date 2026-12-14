@@ -437,24 +437,28 @@ function createEditorExtensions({
       keydown(event, view) {
         plainPasteRequested = isPlainPasteShortcut(event);
         if ((event.key === "Backspace" || event.key === "Delete") && !event.ctrlKey && !event.metaKey && !event.altKey) {
-          const edit = applySelectedTableCellsClear(view.state.doc.toString(), view.state.selection.ranges);
-          if (edit) {
-            dispatchTextEdit(view, edit);
-            event.preventDefault();
-            onToastRef.current("Cleared selected table cells");
-            return true;
+          if (selectionTouchesTableLine(view.state)) {
+            const edit = applySelectedTableCellsClear(view.state.doc.toString(), view.state.selection.ranges);
+            if (edit) {
+              dispatchTextEdit(view, edit);
+              event.preventDefault();
+              onToastRef.current("Cleared selected table cells");
+              return true;
+            }
           }
         }
 
         if (event.key === "Backspace" && !event.ctrlKey && !event.metaKey && !event.altKey) {
           const range = view.state.selection.main;
-          const markdown = view.state.doc.toString();
-          const edit = applyMarkdownListBackspace(markdown, { from: range.from, to: range.to })
-            ?? applyMarkdownBlockquoteBackspace(markdown, { from: range.from, to: range.to });
-          if (edit) {
-            dispatchTextEdit(view, edit);
-            event.preventDefault();
-            return true;
+          if (range.empty && lineHasListOrQuotePrefix(view.state.doc.lineAt(range.from).text)) {
+            const markdown = view.state.doc.toString();
+            const edit = applyMarkdownListBackspace(markdown, { from: range.from, to: range.to })
+              ?? applyMarkdownBlockquoteBackspace(markdown, { from: range.from, to: range.to });
+            if (edit) {
+              dispatchTextEdit(view, edit);
+              event.preventDefault();
+              return true;
+            }
           }
         }
 
@@ -863,6 +867,18 @@ function clipboardTableSourceLabel(source: ClipboardTableSource): string {
     case "lines":
       return "lines";
   }
+}
+
+function selectionTouchesTableLine(state: EditorState): boolean {
+  if (state.selection.ranges.length > 1) return true;
+  const range = state.selection.main;
+  if (state.doc.lineAt(range.from).text.includes("|")) return true;
+  if (range.to !== range.from && state.doc.lineAt(range.to).text.includes("|")) return true;
+  return false;
+}
+
+function lineHasListOrQuotePrefix(lineText: string): boolean {
+  return /^\s*(?:[-*+>]|(?:\d+[.)]))/.test(lineText);
 }
 
 function assignRef<T>(ref: ForwardedRef<T>, value: T | null): void {

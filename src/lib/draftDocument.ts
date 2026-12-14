@@ -1,9 +1,11 @@
 import type { MarkdownDocument, MarkdownFileStats } from "../types";
 import { queueDesktopStoreTextWrite, readDesktopStoreText } from "./desktopStore";
+import { isTauriRuntime } from "./fileIo";
 import { isMarkdownLineEnding, normalizeMarkdownText } from "./lineEndings";
 import { simplifyLocalPath } from "./localPathKeys";
 
 const DRAFT_DOCUMENT_STORAGE_KEY = "nya-markdownor-draft-v2";
+export const DESKTOP_DRAFT_LOCAL_STORAGE_MAX_CHARS = 512_000;
 
 export type DraftDocumentRecord = {
   version: 1;
@@ -44,6 +46,10 @@ export async function saveDraftDocumentImmediately(document: MarkdownDocument): 
 
 function saveDraftDocumentLocal(serialized: string): boolean {
   try {
+    if (isTauriRuntime() && serialized.length > DESKTOP_DRAFT_LOCAL_STORAGE_MAX_CHARS) {
+      localStorage.removeItem(DRAFT_DOCUMENT_STORAGE_KEY);
+      return false;
+    }
     localStorage.setItem(DRAFT_DOCUMENT_STORAGE_KEY, serialized);
     return true;
   } catch (error) {

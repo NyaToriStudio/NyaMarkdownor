@@ -928,7 +928,11 @@ const zhCN: Record<string, string> = {
   "Formatting Toolbar": "格式工具栏",
   "Show Formatting Toolbar": "显示格式工具栏",
   "Hide Formatting Toolbar": "隐藏格式工具栏",
-  "Interface Style": "界面风格"
+  "Interface Style": "界面风格",
+  "Large document — Visual mode paused": "文档较大，已暂停所见即所得视图",
+  "{lines} lines, {chars} chars. Opening very large documents in Visual mode may freeze the editor.": "当前文档共 {lines} 行、{chars} 字符。在所见即所得模式下打开超大文档可能导致界面卡顿或无响应。",
+  "Switch to Source": "切换到源码模式",
+  "Open Visual Anyway": "仍要打开所见即所得"
 };
 
 export function resolveAppLocale(

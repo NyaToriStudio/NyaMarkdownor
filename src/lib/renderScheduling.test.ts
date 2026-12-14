@@ -4,8 +4,11 @@ import {
   outlineDelayFor,
   previewDelayFor,
   previewMarkdownForWorker,
+  shouldAutoOpenVisualEditor,
   shouldAutoRenderPreview,
-  shouldRequestPreviewRender
+  shouldRequestPreviewRender,
+  VISUAL_EDITOR_MAX_CHARS,
+  VISUAL_EDITOR_MAX_LINES
 } from "./renderScheduling";
 
 describe("render scheduling", () => {
@@ -78,5 +81,11 @@ describe("render scheduling", () => {
     expect(shouldRequestPreviewRender("# Draft", true, null)).toBe(true);
     expect(shouldRequestPreviewRender("# Draft", true, "# Draft")).toBe(false);
     expect(shouldRequestPreviewRender("# Draft", false, null)).toBe(false);
+  });
+
+  it("blocks automatic Visual mode for very large documents by char count or line count", () => {
+    expect(shouldAutoOpenVisualEditor(VISUAL_EDITOR_MAX_CHARS, VISUAL_EDITOR_MAX_LINES)).toBe(true);
+    expect(shouldAutoOpenVisualEditor(VISUAL_EDITOR_MAX_CHARS + 1, 100)).toBe(false);
+    expect(shouldAutoOpenVisualEditor(10_000, VISUAL_EDITOR_MAX_LINES + 1)).toBe(false);
   });
 });

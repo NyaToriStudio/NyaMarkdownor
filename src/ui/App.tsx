@@ -186,7 +186,7 @@ import {
   type DraftSnapshot
 } from "../lib/draftSnapshots";
 import { loadDesktopDraftDocumentRecord, loadDraftDocument, loadDraftDocumentRecord, saveDraftDocument, saveDraftDocumentImmediately } from "../lib/draftDocument";
-import { getPreviewRenderState, outlineDelayFor, previewDelayFor, previewMarkdownForWorker } from "../lib/renderScheduling";
+import { getPreviewRenderState, outlineDelayFor, previewDelayFor, previewMarkdownForWorker, shouldAutoOpenVisualEditor } from "../lib/renderScheduling";
 import {
   clearManualPreviewSnapshot as clearManualPreviewSnapshotForTab,
   manualPreviewSnapshotForTab,
@@ -505,6 +505,7 @@ export function App() {
   const [formatToolbarVisible, setFormatToolbarVisibleState] = useState<boolean>(initialPreferences.formatToolbarVisible);
   const [tabListOverflowing, setTabListOverflowing] = useState(false);
   const [tabListPopoverStyle, setTabListPopoverStyle] = useState<{ left: number; top: number } | null>(null);
+  const [forcedVisualTabIds, setForcedVisualTabIds] = useState<ReadonlySet<string>>(() => new Set());
   const workbenchSnapshotRef = useRef<{ sidebarVisible: boolean; viewMode: ViewMode } | null>(null);
   const [language, setLanguageState] = useState<LanguagePreference>(initialPreferences.language);
   const [sidebarVisible, setSidebarVisibleState] = useState(initialPreferences.sidebarVisible);
@@ -7191,7 +7192,9 @@ export function App() {
     ? t("This draft has no disk file yet")
     : documentState.lastBackupPath ?? t("Backups are created before overwriting a saved file");
   const sessionEditStatusLabel = tabSessionEditStatusLabel(documentState, dirtyTabsCount);
-  const formattingAvailable = viewMode !== "preview";
+  const visualEditorTooLarge = !shouldAutoOpenVisualEditor(documentMetrics.charCount, documentMetrics.lineCount);
+  const visualEditorBlocked = viewMode === "wysiwyg" && visualEditorTooLarge && !forcedVisualTabIds.has(activeTab.id);
+  const formattingAvailable = viewMode !== "preview" && !visualEditorBlocked;
   const tableInEditor = viewMode === "wysiwyg" ? richTableActive : Boolean(activeTable);
   const sourceTable = viewMode !== "wysiwyg" ? activeTable : null;
 
@@ -7378,7 +7381,7 @@ export function App() {
       setFormatToolbarVisibleState(false);
       setSidebarVisibleState(false);
       if (viewMode === "split") {
-        setViewMode("wysiwyg");
+        setViewMode(visualEditorTooLarge ? "focus" : "wysiwyg");
       }
       return;
     }
@@ -8025,6 +8028,40 @@ export function App() {
 
         <section className="editor-pane" ref={editorPaneRef}>
           {viewMode === "wysiwyg" ? (
+            visualEditorBlocked ? (
+              <div className="large-visual-guard" role="region" aria-label={t("Large document — Visual mode paused")}>
+                <div className="large-visual-guard-card">
+                  <AlertTriangle size={22} />
+                  <h2>{t("Large document — Visual mode paused")}</h2>
+                  <p>
+                    {t("{lines} lines, {chars} chars. Opening very large documents in Visual mode may freeze the editor.", {
+                      lines: documentMetrics.lineCount.toLocaleString(),
+                      chars: documentMetrics.charCount.toLocaleString()
+                    })}
+                  </p>
+                  <div className="large-visual-guard-actions">
+                    <button
+                      type="button"
+                      className="confirm-button primary"
+                      onClick={() => setViewMode("focus")}
+                    >
+                      {t("Switch to Source")}
+                    </button>
+                    <button
+                      type="button"
+                      className="confirm-button secondary"
+                      onClick={() => setForcedVisualTabIds((current) => {
+                        const next = new Set(current);
+                        next.add(activeTab.id);
+                        return next;
+                      })}
+                    >
+                      {t("Open Visual Anyway")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
             <Suspense fallback={<div className="editor-loading" role="status">{t("Loading visual editor")}</div>}>
               <RichMarkdownEditor
                 key={`${activeTab.id}:${activeDocumentAssetBasePath ?? "draft"}`}
@@ -8056,6 +8093,7 @@ export function App() {
                 activeSearchRange={findOpen && activeFindIndex >= 0 ? findMatches[activeFindIndex] : null}
               />
             </Suspense>
+            )
           ) : (
             <MarkdownEditor
               key={activeTab.id}

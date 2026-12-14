@@ -1,11 +1,13 @@
 import type { MarkdownDocument } from "../types";
 import { queueDesktopStoreTextWrite, readDesktopStoreText } from "./desktopStore";
+import { isTauriRuntime } from "./fileIo";
 import { normalizeDraftDocument } from "./draftDocument";
 import { normalizeStoredEditorStateSnapshot, type EditorStateSnapshot } from "./editorStateSnapshots";
 import type { TextRange } from "./editorCommands";
 
 const DOCUMENT_TABS_STORAGE_KEY = "nya-markdownor-document-tabs-v1";
 const MAX_PERSISTED_TABS = 24;
+export const DESKTOP_TABS_LOCAL_STORAGE_MAX_CHARS = 512_000;
 
 export type DocumentTabState = {
   id: string;
@@ -75,6 +77,10 @@ export async function saveDocumentTabsRecordImmediately(tabs: DocumentTabState[]
 
 function saveDocumentTabsRecordLocal(serialized: string): boolean {
   try {
+    if (isTauriRuntime() && serialized.length > DESKTOP_TABS_LOCAL_STORAGE_MAX_CHARS) {
+      localStorage.removeItem(DOCUMENT_TABS_STORAGE_KEY);
+      return false;
+    }
     localStorage.setItem(DOCUMENT_TABS_STORAGE_KEY, serialized);
     return true;
   } catch (error) {

@@ -206,4 +206,19 @@ describe("draft document storage", () => {
     expect(loadDraftDocument()).toBeNull();
     expect(warn).toHaveBeenCalled();
   });
+
+  it("skips synchronous localStorage writes for oversized desktop drafts", () => {
+    const storage = createStorageMock();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+
+    const hugeMarkdown = "x".repeat(600_000);
+    expect(saveDraftDocument({
+      ...documentState,
+      markdown: hugeMarkdown,
+      lastSavedMarkdown: hugeMarkdown
+    })).toBe(false);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).toHaveBeenCalled();
+  });
 });

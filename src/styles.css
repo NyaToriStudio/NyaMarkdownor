@@ -4016,6 +4016,51 @@ kbd {
   font-size: 13px;
 }
 
+.large-visual-guard {
+  display: grid;
+  min-height: 0;
+  place-items: center;
+  background: var(--editor-bg);
+  padding: 24px;
+}
+
+.large-visual-guard-card {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  width: min(460px, 100%);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-solid);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-soft);
+}
+
+.large-visual-guard-card svg {
+  color: var(--accent-warm);
+}
+
+.large-visual-guard-card h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 680;
+}
+
+.large-visual-guard-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.large-visual-guard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+}
+
 .tiptap-markdown-editor {
   width: 100%;
   min-height: 100%;

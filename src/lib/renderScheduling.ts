@@ -1,4 +1,6 @@
 const MANUAL_PREVIEW_THRESHOLD = 300_000;
+export const VISUAL_EDITOR_MAX_CHARS = 200_000;
+export const VISUAL_EDITOR_MAX_LINES = 5_000;
 
 export type PreviewRenderState = {
   autoPreviewEnabled: boolean;
@@ -23,6 +25,10 @@ export function previewDelayFor(length: number): number {
 
 export function shouldAutoRenderPreview(length: number): boolean {
   return length <= MANUAL_PREVIEW_THRESHOLD;
+}
+
+export function shouldAutoOpenVisualEditor(charCount: number, lineCount: number): boolean {
+  return charCount <= VISUAL_EDITOR_MAX_CHARS && lineCount <= VISUAL_EDITOR_MAX_LINES;
 }
 
 export function previewMarkdownForWorker(previewMarkdown: string, shouldRenderPreview: boolean): string {
