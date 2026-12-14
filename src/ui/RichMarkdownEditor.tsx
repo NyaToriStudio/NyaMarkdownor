@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode } from "react";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { type Editor, type JSONContent } from "@tiptap/core";
@@ -652,8 +652,48 @@ export const RichMarkdownEditor = forwardRef<RichMarkdownEditorHandle | null, Ri
     });
   }
 
+  function handleSurfaceMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
+    if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    const currentEditor = editorRef.current;
+    if (!currentEditor || currentEditor.isDestroyed || !currentEditor.isEditable) return;
+
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(".wysiwyg-front-matter, .rich-context-toolbar, .rich-table-handles, .rich-mermaid-diagram, button, input, textarea, a")) {
+      return;
+    }
+
+    const editorDom = currentEditor.view.dom;
+    const insideEditor = Boolean(target && editorDom.contains(target));
+    const emptyBlock = insideEditor ? target?.closest("p, h1, h2, h3, h4, h5, h6, li") : null;
+    const clickedEmptyBlock = Boolean(emptyBlock && (emptyBlock.textContent ?? "").length === 0);
+    if (insideEditor && !clickedEmptyBlock) return;
+
+    const rect = editorDom.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    if (event.clientY > rect.bottom) {
+      event.preventDefault();
+      currentEditor.commands.focus("end");
+      return;
+    }
+
+    const clampedX = clickedEmptyBlock
+      ? rect.left + 8
+      : Math.max(rect.left + 8, Math.min(event.clientX, rect.right - 8));
+    const clampedY = Math.max(rect.top + 4, Math.min(event.clientY, rect.bottom - 4));
+    const hit = currentEditor.view.posAtCoords({ left: clampedX, top: clampedY });
+    if (!hit) return;
+
+    event.preventDefault();
+    const selection = TextSelection.near(currentEditor.state.doc.resolve(hit.pos));
+    currentEditor.view.dispatch(currentEditor.state.tr.setSelection(selection));
+    currentEditor.view.focus();
+  }
+
   return (
-    <div ref={attachScrollHost} className="wysiwyg-editor markdown-body">
+    <div ref={attachScrollHost} className="wysiwyg-editor markdown-body" onMouseDown={handleSurfaceMouseDown}>
       {frontMatterEditor && (
         <section
           className="wysiwyg-front-matter"

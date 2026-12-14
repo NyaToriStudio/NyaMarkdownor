@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, type ForwardedRef, type MutableRefObject } from "react";
+import { forwardRef, useEffect, useRef, type ForwardedRef, type MouseEvent as ReactMouseEvent, type MutableRefObject } from "react";
 import { ChangeSet, Compartment, EditorState, Transaction, type Extension, type Text } from "@codemirror/state";
 import {
   crosshairCursor,
@@ -242,7 +242,35 @@ export const MarkdownEditor = forwardRef<EditorView | null, MarkdownEditorProps>
     });
   }, [activeSearchRange, searchMatches]);
 
-  return <div className="codemirror-host" ref={hostRef} />;
+  function handleHostMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
+    if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    const view = viewRef.current;
+    if (!view) return;
+
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(".cm-gutters")) return;
+
+    const contentRect = view.contentDOM.getBoundingClientRect();
+    const computed = window.getComputedStyle(view.contentDOM);
+    const textLeft = contentRect.left + (Number.parseFloat(computed.paddingLeft) || 0);
+    const textRight = contentRect.right - (Number.parseFloat(computed.paddingRight) || 0);
+    const clickedLine = target?.closest(".cm-line");
+    const clickedEmptyLine = Boolean(clickedLine && (clickedLine.textContent ?? "").length === 0);
+    const clickedOutsideText = event.clientX < textLeft || event.clientX > textRight || !clickedLine;
+
+    if (!clickedOutsideText && !clickedEmptyLine) return;
+
+    const height = Math.max(0, event.clientY - view.documentTop);
+    const block = view.lineBlockAtHeight(height);
+    const pos = event.clientX < textLeft ? block.from : block.to;
+    view.dispatch({ selection: { anchor: pos }, scrollIntoView: false });
+    view.focus();
+    event.preventDefault();
+  }
+
+  return <div className="codemirror-host" ref={hostRef} onMouseDown={handleHostMouseDown} />;
 });
 
 function changedLines(doc: Text, from: number, to: number): Array<{ from: number; text: string }> {
