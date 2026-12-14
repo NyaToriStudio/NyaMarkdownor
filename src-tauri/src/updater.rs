@@ -12,6 +12,7 @@ const GITHUB_API_ACCEPT: &str = "application/vnd.github+json";
 const MAX_RELEASE_METADATA_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_CHECKSUM_BYTES: u64 = 1024 * 1024;
 const MAX_INSTALLER_BYTES: u64 = 256 * 1024 * 1024;
+#[cfg(windows)]
 const PRODUCT_NAME: &str = "NyaMarkdownor";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -23,6 +24,7 @@ pub enum UpdateSupportReason {
     UnsupportedPlatform,
 }
 
+#[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WindowsInstallerKind {
     Msi,
@@ -205,7 +207,15 @@ fn update_support_reason(current_version: &str) -> Option<UpdateSupportReason> {
         None
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        if current_macos_app_bundle().is_none() {
+            return Some(UpdateSupportReason::NotInstalled);
+        }
+        None
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Some(UpdateSupportReason::UnsupportedPlatform)
     }
@@ -462,12 +472,7 @@ fn validate_release_assets<'a>(
     repository: &str,
     release: &'a GitHubRelease,
 ) -> Result<(&'a GitHubReleaseAsset, &'a GitHubReleaseAsset), String> {
-    let installer_kind = current_installer_kind().ok_or_else(|| {
-        "Could not determine which Windows installer owns this application.".to_string()
-    })?;
-    let installer = select_windows_installer(&release.assets, installer_kind).ok_or_else(|| {
-        "The latest GitHub release has no compatible Windows installer.".to_string()
-    })?;
+    let installer = select_platform_installer(&release.assets)?;
     let checksums = release
         .assets
         .iter()
@@ -477,6 +482,33 @@ fn validate_release_assets<'a>(
     validate_release_asset(repository, installer, MAX_INSTALLER_BYTES)?;
     validate_release_asset(repository, checksums, MAX_CHECKSUM_BYTES)?;
     Ok((installer, checksums))
+}
+
+fn select_platform_installer<'a>(
+    assets: &'a [GitHubReleaseAsset],
+) -> Result<&'a GitHubReleaseAsset, String> {
+    #[cfg(windows)]
+    {
+        let installer_kind = current_windows_installer_kind().ok_or_else(|| {
+            "Could not determine which Windows installer owns this application.".to_string()
+        })?;
+        select_windows_installer(assets, installer_kind).ok_or_else(|| {
+            "The latest GitHub release has no compatible Windows installer.".to_string()
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        select_macos_installer(assets, std::env::consts::ARCH).ok_or_else(|| {
+            "The latest GitHub release has no compatible macOS disk image.".to_string()
+        })
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = assets;
+        Err("Automatic updates are unavailable on this platform.".to_string())
+    }
 }
 
 fn validate_release_asset(
@@ -508,6 +540,7 @@ fn validate_release_asset(
     Ok(())
 }
 
+#[cfg(any(windows, test))]
 fn select_windows_installer(
     assets: &[GitHubReleaseAsset],
     installer_kind: WindowsInstallerKind,
@@ -535,14 +568,28 @@ fn select_windows_installer(
         .next()
 }
 
-#[cfg(windows)]
-fn current_installer_kind() -> Option<WindowsInstallerKind> {
-    current_windows_installer_kind()
-}
+#[cfg(any(target_os = "macos", test))]
+fn select_macos_installer<'a>(
+    assets: &'a [GitHubReleaseAsset],
+    arch: &str,
+) -> Option<&'a GitHubReleaseAsset> {
+    let primary_markers: &[&str] = match arch {
+        "aarch64" => &["_aarch64", "_arm64"],
+        "x86_64" => &["_x64", "_x86_64"],
+        _ => return None,
+    };
 
-#[cfg(not(windows))]
-fn current_installer_kind() -> Option<WindowsInstallerKind> {
-    None
+    let matches_dmg = |asset: &&GitHubReleaseAsset, markers: &[&str]| {
+        let name = asset.name.to_ascii_lowercase();
+        name.starts_with("nyamarkdownor_")
+            && name.ends_with(".dmg")
+            && markers.iter().any(|marker| name.contains(marker))
+    };
+
+    assets
+        .iter()
+        .find(|asset| matches_dmg(asset, primary_markers))
+        .or_else(|| assets.iter().find(|asset| matches_dmg(asset, &["_universal"])))
 }
 
 fn checksum_for_file(checksums: &str, file_name: &str) -> Option<String> {
@@ -587,8 +634,11 @@ async fn download_installer(
     directory: &Path,
     version: &Version,
 ) -> Result<PathBuf, String> {
-    let extension = if asset.name.to_ascii_lowercase().ends_with(".msi") {
+    let lower_name = asset.name.to_ascii_lowercase();
+    let extension = if lower_name.ends_with(".msi") {
         "msi"
+    } else if lower_name.ends_with(".dmg") {
+        "dmg"
     } else {
         "exe"
     };
@@ -723,7 +773,162 @@ fn windows_in_place_update_flags(extension: &str) -> Result<&'static [&'static s
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn launch_installer(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    let target_app = current_macos_app_bundle().ok_or_else(|| {
+        "Could not locate a writable installed NyaMarkdownor.app bundle.".to_string()
+    })?;
+    let work_dir = path
+        .parent()
+        .ok_or_else(|| "Could not determine the update working folder.".to_string())?;
+    let script_path = work_dir.join("apply-update.sh");
+    fs::write(&script_path, MACOS_SILENT_UPDATE_SCRIPT)
+        .map_err(|error| format!("Could not write the macOS update helper script: {error}"))?;
+    fs::set_permissions(&script_path, fs::Permissions::from_mode(0o700))
+        .map_err(|error| format!("Could not mark the macOS update helper executable: {error}"))?;
+
+    let log_file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(work_dir.join("apply-update.log"))
+        .map_err(|error| format!("Could not open the macOS update log file: {error}"))?;
+    let stderr_file = log_file
+        .try_clone()
+        .map_err(|error| format!("Could not prepare the macOS update log file: {error}"))?;
+
+    let pid = std::process::id().to_string();
+    let mount_dir = work_dir.join(format!("mnt-{pid}"));
+    let mut command = Command::new("/bin/sh");
+    command
+        .arg(&script_path)
+        .arg(&pid)
+        .arg(path)
+        .arg(&target_app)
+        .arg(&mount_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(stderr_file))
+        .process_group(0);
+    command
+        .spawn()
+        .map_err(|error| format!("Could not start the macOS update helper: {error}"))?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+const MACOS_SILENT_UPDATE_SCRIPT: &str = r#"#!/bin/sh
+set -eu
+
+PID="$1"
+DMG_PATH="$2"
+TARGET_APP="$3"
+MOUNT_DIR="$4"
+PARENT_DIR="$(dirname "$TARGET_APP")"
+APP_NAME="$(basename "$TARGET_APP")"
+STAGED_APP="$PARENT_DIR/.${APP_NAME}.new.$$"
+BACKUP_APP="$PARENT_DIR/.${APP_NAME}.bak.$$"
+
+cleanup() {
+  if [ -d "$MOUNT_DIR" ]; then
+    hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+    rmdir "$MOUNT_DIR" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$STAGED_APP" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+# Wait up to 30 seconds for the running app process to exit cleanly.
+attempts=0
+while kill -0 "$PID" 2>/dev/null; do
+  attempts=$((attempts + 1))
+  if [ "$attempts" -ge 150 ]; then
+    break
+  fi
+  sleep 0.2
+done
+
+mkdir -p "$MOUNT_DIR"
+hdiutil attach -nobrowse -readonly -noverify -mountpoint "$MOUNT_DIR" "$DMG_PATH" >/dev/null
+
+SRC_APP="$MOUNT_DIR/NyaMarkdownor.app"
+if [ ! -d "$SRC_APP" ]; then
+  SRC_APP="$(find "$MOUNT_DIR" -maxdepth 2 -name '*.app' -type d | head -n 1)"
+fi
+if [ -z "$SRC_APP" ] || [ ! -d "$SRC_APP" ]; then
+  echo "No .app bundle found inside DMG." >&2
+  exit 1
+fi
+
+rm -rf "$STAGED_APP" "$BACKUP_APP"
+ditto "$SRC_APP" "$STAGED_APP"
+xattr -dr com.apple.quarantine "$STAGED_APP" >/dev/null 2>&1 || true
+
+mv "$TARGET_APP" "$BACKUP_APP"
+if ! mv "$STAGED_APP" "$TARGET_APP"; then
+  mv "$BACKUP_APP" "$TARGET_APP" >/dev/null 2>&1 || true
+  echo "Failed to swap staged app bundle into place." >&2
+  exit 1
+fi
+
+rm -rf "$BACKUP_APP" "$DMG_PATH"
+hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+rmdir "$MOUNT_DIR" >/dev/null 2>&1 || true
+
+open -n "$TARGET_APP"
+"#;
+
+#[cfg(target_os = "macos")]
+fn current_macos_app_bundle() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let app_bundle = find_enclosing_macos_app_bundle(&executable)?;
+    if is_unwritable_macos_app_location(&app_bundle) {
+        return None;
+    }
+    let parent = app_bundle.parent()?;
+    dir_is_writable(parent).then_some(app_bundle)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn find_enclosing_macos_app_bundle(executable: &Path) -> Option<PathBuf> {
+    let macos_dir = executable.parent()?;
+    if macos_dir.file_name().and_then(|name| name.to_str()) != Some("MacOS") {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name().and_then(|name| name.to_str()) != Some("Contents") {
+        return None;
+    }
+    let app_bundle = contents_dir.parent()?;
+    let is_app = app_bundle
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
+    is_app.then(|| app_bundle.to_path_buf())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn is_unwritable_macos_app_location(app_bundle: &Path) -> bool {
+    let text = app_bundle.to_string_lossy();
+    text.starts_with("/Volumes/") || text.contains("/AppTranslocation/")
+}
+
+#[cfg(target_os = "macos")]
+fn dir_is_writable(directory: &Path) -> bool {
+    let probe = directory.join(format!(".nyamarkdownor-write-probe-{}", std::process::id()));
+    match OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn launch_installer(_path: &Path) -> Result<(), String> {
     Err("Automatic updates are unavailable on this platform.".to_string())
 }
@@ -866,8 +1071,9 @@ fn normalize_windows_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        checksum_file_names, checksum_for_file, classify_update, release_from_web_url,
-        release_version, select_windows_installer, truncate_text, validate_repository,
+        checksum_file_names, checksum_for_file, classify_update, find_enclosing_macos_app_bundle,
+        is_unwritable_macos_app_location, release_from_web_url, release_version,
+        select_macos_installer, select_windows_installer, truncate_text, validate_repository,
         GitHubRelease, GitHubReleaseAsset, UpdateCheckResult, UpdateSupportReason,
         WindowsInstallerKind,
     };
@@ -1034,6 +1240,49 @@ mod tests {
             .unwrap()
             .name
             .ends_with(".msi"));
+    }
+
+    #[test]
+    fn selects_compatible_macos_dmg_for_architecture() {
+        let assets = vec![
+            asset("NyaMarkdownor_1.1.1_x64-setup.exe"),
+            asset("NyaMarkdownor_1.1.1_aarch64.dmg"),
+            asset("NyaMarkdownor_1.1.1_universal.dmg"),
+        ];
+
+        assert_eq!(
+            select_macos_installer(&assets, "aarch64").unwrap().name,
+            "NyaMarkdownor_1.1.1_aarch64.dmg"
+        );
+        assert_eq!(
+            select_macos_installer(&assets, "x86_64").unwrap().name,
+            "NyaMarkdownor_1.1.1_universal.dmg"
+        );
+        assert!(select_macos_installer(&[asset("NyaMarkdownor_1.1.1_x64.msi")], "aarch64").is_none());
+    }
+
+    #[test]
+    fn resolves_and_validates_macos_app_bundle_paths() {
+        use std::path::Path;
+
+        assert_eq!(
+            find_enclosing_macos_app_bundle(Path::new(
+                "/Applications/NyaMarkdownor.app/Contents/MacOS/nya-markdownor"
+            ))
+            .as_deref(),
+            Some(Path::new("/Applications/NyaMarkdownor.app"))
+        );
+        assert!(find_enclosing_macos_app_bundle(Path::new("/usr/local/bin/nya-markdownor")).is_none());
+
+        assert!(!is_unwritable_macos_app_location(Path::new(
+            "/Applications/NyaMarkdownor.app"
+        )));
+        assert!(is_unwritable_macos_app_location(Path::new(
+            "/Volumes/NyaMarkdownor/NyaMarkdownor.app"
+        )));
+        assert!(is_unwritable_macos_app_location(Path::new(
+            "/private/var/folders/xx/yy/T/AppTranslocation/1234/d/NyaMarkdownor.app"
+        )));
     }
 
     #[cfg(windows)]
