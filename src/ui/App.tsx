@@ -81,7 +81,7 @@ import { richTableCursor, sourceTableCursor, tableActionAvailability } from "../
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import type { BackupPreferences, ChromeStyle, Heading, LanguagePreference, MarkdownDocument, MarkdownFileStats, MarkdownTable, PaneLayout, SidebarPage, TableAlignment, TableBlock, TableHeightMode, ThemeMode, ViewMode, WorkspaceFile, WorkspaceListing } from "../types";
+import type { BackupPreferences, ChromeStyle, Heading, LanguagePreference, MarkdownDocument, MarkdownFileStats, MarkdownTable, PaneLayout, SidebarPage, TableAlignment, TableBlock, TableHeightMode, ThemeMode, UpdateChannel, ViewMode, WorkspaceFile, WorkspaceListing } from "../types";
 import { MarkdownEditor } from "./MarkdownEditor";
 import type { RichMarkdownEditorHandle } from "./RichMarkdownEditor";
 import { extractHeadings, markdownRangesToClipboardPayload, markdownRangesToTableCsv, markdownRangesToTableMarkdown, markdownRangesToTableTsv, markdownTableSliceToClipboardPayload, markdownTableSliceToCsv, markdownTableSliceToMarkdown, markdownTableSliceToTsv, referenceLabelsFromMarkdown } from "../lib/markdown";
@@ -143,6 +143,7 @@ import { bundledBuildInfo, resolveBuildInfo, type BuildInfo } from "../lib/build
 import {
   checkForApplicationUpdates,
   downloadAndInstallApplicationUpdate,
+  resolveUpdateChannel,
   type ApplicationUpdateState,
   type UpdateCheckResult
 } from "../lib/appUpdates";
@@ -519,6 +520,7 @@ export function App() {
   const [tableHeightMode, setTableHeightModeState] = useState<TableHeightMode>(initialPreferences.tableHeightMode);
   const [tableMaxHeightVh, setTableMaxHeightVhState] = useState(initialPreferences.tableMaxHeightVh);
   const [paneLayout, setPaneLayoutState] = useState(initialPreferences.paneLayout);
+  const [updateChannelPreference, setUpdateChannelPreferenceState] = useState<UpdateChannel | null>(initialPreferences.updateChannel);
   const locale = resolveAppLocale(language, browserLanguages());
   const t = useMemo(() => createTranslator(locale), [locale]);
   const runtimeSubtitle = t(desktopRuntime ? "Desktop local files" : browserFileAccess ? "Web preview - no disk binding" : "Web preview - drafts only");
@@ -548,6 +550,7 @@ export function App() {
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategoryId>("general");
   const [buildInfo, setBuildInfo] = useState<BuildInfo>(bundledBuildInfo);
   const [applicationUpdate, setApplicationUpdate] = useState<ApplicationUpdateState>({ status: "idle" });
+  const updateChannel = resolveUpdateChannel(updateChannelPreference, buildInfo.version);
   const [tableSizeDialogOpen, setTableSizeDialogOpen] = useState(false);
   const [tableSizeDraft, setTableSizeDraft] = useState<TableSizeDraft>({ columns: 3, bodyRows: 2 });
   const [richTableActive, setRichTableActive] = useState(false);
@@ -627,6 +630,9 @@ export function App() {
   const automaticUpdateCheckStartedRef = useRef(false);
   const updateInstallInFlightRef = useRef(false);
   const promptedUpdateVersionRef = useRef<string | null>(null);
+  const updateCheckRequestIdRef = useRef(0);
+  const updateChannelRef = useRef<UpdateChannel>(updateChannel);
+  updateChannelRef.current = updateChannel;
 
   useEffect(() => {
     markStartupMilestone("app-committed");
@@ -645,13 +651,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!desktopRuntime || !desktopRecoveryReady || automaticUpdateCheckStartedRef.current) return undefined;
+    if (!desktopRuntime || !desktopProfileReady || !desktopRecoveryReady || automaticUpdateCheckStartedRef.current) return undefined;
     automaticUpdateCheckStartedRef.current = true;
     const timer = window.setTimeout(() => {
       void checkApplicationUpdates(false);
     }, 3000);
     return () => window.clearTimeout(timer);
-  }, [desktopRecoveryReady, desktopRuntime]);
+  }, [desktopProfileReady, desktopRecoveryReady, desktopRuntime]);
 
   useEffect(() => {
     if (applicationUpdate.status !== "available"
@@ -945,6 +951,7 @@ export function App() {
           setTableHeightModeState(preferences.tableHeightMode);
           setTableMaxHeightVhState(preferences.tableMaxHeightVh);
           setPaneLayoutState(preferences.paneLayout);
+          setUpdateChannelPreferenceState(preferences.updateChannel);
           savePreferences(preferences);
         }
 
@@ -1139,9 +1146,9 @@ export function App() {
   useEffect(() => {
     if (!desktopProfileReady) return;
 
-    const nextPreferences = { viewMode, theme, chromeStyle, formatToolbarVisible, language, sidebarVisible, sidebarPage, autoSave, backup: backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout };
+    const nextPreferences = { viewMode, theme, chromeStyle, formatToolbarVisible, language, sidebarVisible, sidebarPage, autoSave, backup: backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout, updateChannel: updateChannelPreference };
     savePreferences(nextPreferences);
-  }, [desktopProfileReady, viewMode, theme, chromeStyle, formatToolbarVisible, language, sidebarVisible, sidebarPage, autoSave, backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout]);
+  }, [desktopProfileReady, viewMode, theme, chromeStyle, formatToolbarVisible, language, sidebarVisible, sidebarPage, autoSave, backupPreferences, softSyntax, editorFontSize, editorContentWidth, editorDensity, tableHeightMode, tableMaxHeightVh, paneLayout, updateChannelPreference]);
 
   useEffect(() => {
     paneLayoutRef.current = paneLayout;
@@ -1919,11 +1926,24 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(""), 1800);
   }
 
-  async function checkApplicationUpdates(interactive: boolean) {
+  function handleUpdateChannelChange(nextChannel: UpdateChannel) {
     if (updateInstallInFlightRef.current) return;
+    setUpdateChannelPreferenceState(nextChannel);
+    updateChannelRef.current = nextChannel;
+    if (nextChannel === updateChannel) return;
+    updateCheckRequestIdRef.current += 1;
+    promptedUpdateVersionRef.current = null;
+    setApplicationUpdate({ status: "idle" });
+  }
+
+  async function checkApplicationUpdates(interactive: boolean, channelOverride?: UpdateChannel) {
+    if (updateInstallInFlightRef.current) return;
+    const channel = channelOverride ?? updateChannelRef.current;
+    const requestId = ++updateCheckRequestIdRef.current;
     setApplicationUpdate({ status: "checking" });
     try {
-      const result = await checkForApplicationUpdates();
+      const result = await checkForApplicationUpdates(channel);
+      if (requestId !== updateCheckRequestIdRef.current) return;
       setApplicationUpdate(result);
       if (!interactive) return;
       if (result.status === "upToDate") {
@@ -1934,6 +1954,7 @@ export function App() {
         else showToast("Automatic updates are unavailable on this platform");
       }
     } catch (error) {
+      if (requestId !== updateCheckRequestIdRef.current) return;
       console.warn("Could not check for application updates", error);
       const message = messageFromError(error);
       setApplicationUpdate({ status: "error", message });
@@ -1955,10 +1976,12 @@ export function App() {
   async function installApplicationUpdate(version: string) {
     if (updateInstallInFlightRef.current) return;
     updateInstallInFlightRef.current = true;
+    updateCheckRequestIdRef.current += 1;
+    const channel = updateChannelRef.current;
     setApplicationUpdate({ status: "installing", version });
     try {
       await persistWindowCloseRecovery();
-      await downloadAndInstallApplicationUpdate(version);
+      await downloadAndInstallApplicationUpdate(version, channel);
     } catch (error) {
       console.warn("Could not install application update", error);
       setApplicationUpdate({ status: "error", message: messageFromError(error) });
@@ -1975,7 +1998,10 @@ export function App() {
       return;
     }
     try {
-      const result = await openExternalLink(`https://github.com/${repository}/releases/latest`);
+      const releaseUrl = updateChannelRef.current === "beta"
+        ? `https://github.com/${repository}/releases`
+        : `https://github.com/${repository}/releases/latest`;
+      const result = await openExternalLink(releaseUrl);
       if (result !== "opened") showToast("Release page could not be opened");
     } catch (error) {
       console.warn("Could not open GitHub Releases", error);
@@ -8603,6 +8629,7 @@ export function App() {
             backupPreferences={backupPreferences}
             backupDirectoryAvailable={desktopRuntime}
             buildInfo={buildInfo}
+            updateChannel={updateChannel}
             applicationUpdate={applicationUpdate}
             t={t}
             onClose={() => setSettingsOpen(false)}
@@ -8621,6 +8648,7 @@ export function App() {
             onChooseBackupDirectory={() => void chooseBackupDirectory()}
             onResetBackupDirectory={resetBackupDirectory}
             onBackupPreferencesChange={(value) => setBackupPreferencesState(normalizeBackupPreferences(value))}
+            onUpdateChannelChange={handleUpdateChannelChange}
             onCheckForUpdates={() => void checkApplicationUpdates(true)}
             onInstallUpdate={(version) => void installApplicationUpdate(version)}
             onOpenReleasePage={() => void openApplicationReleasePage()}

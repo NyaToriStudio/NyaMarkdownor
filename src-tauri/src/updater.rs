@@ -15,6 +15,14 @@ const MAX_INSTALLER_BYTES: u64 = 256 * 1024 * 1024;
 #[cfg(windows)]
 const PRODUCT_NAME: &str = "NyaMarkdownor";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateSupportReason {
@@ -75,6 +83,7 @@ struct GitHubRelease {
 pub async fn check_for_updates(
     current_version: &str,
     repository: &str,
+    channel: UpdateChannel,
 ) -> Result<UpdateCheckResult, String> {
     if let Some(reason) = update_support_reason(current_version) {
         return Ok(UpdateCheckResult::Unsupported {
@@ -83,16 +92,17 @@ pub async fn check_for_updates(
         });
     }
 
-    let release = fetch_latest_release(repository, false).await?;
-    classify_update(current_version, &release)
+    let release = fetch_latest_release(repository, channel, false).await?;
+    classify_update(current_version, &release, channel)
 }
 
 fn classify_update(
     current_version: &str,
     release: &GitHubRelease,
+    channel: UpdateChannel,
 ) -> Result<UpdateCheckResult, String> {
-    let current = parse_stable_version(current_version, "current application version")?;
-    let latest = release_version(release)?;
+    let current = parse_version(current_version, "current application version")?;
+    let latest = release_version(release, channel)?;
 
     if latest <= current {
         return Ok(UpdateCheckResult::UpToDate {
@@ -121,6 +131,7 @@ pub async fn download_and_install_update(
     current_version: &str,
     repository: &str,
     requested_version: &str,
+    channel: UpdateChannel,
 ) -> Result<(), String> {
     if let Some(reason) = update_support_reason(current_version) {
         return Err(match reason {
@@ -137,14 +148,14 @@ pub async fn download_and_install_update(
         .to_string());
     }
 
-    let current = parse_stable_version(current_version, "current application version")?;
-    let requested = parse_stable_version(requested_version, "requested update version")?;
+    let current = parse_version(current_version, "current application version")?;
+    let requested = parse_channel_version(requested_version, "requested update version", channel)?;
     if requested <= current {
         return Err("The requested update is not newer than the installed version.".to_string());
     }
 
-    let release = fetch_latest_release(repository, true).await?;
-    let latest = release_version(&release)?;
+    let release = fetch_latest_release(repository, channel, true).await?;
+    let latest = release_version(&release, channel)?;
     if latest != requested {
         return Err("The selected update is no longer the latest GitHub release. Check again before installing.".to_string());
     }
@@ -187,16 +198,24 @@ pub async fn download_and_install_update(
     Ok(())
 }
 
-fn update_support_reason(current_version: &str) -> Option<UpdateSupportReason> {
-    if cfg!(debug_assertions) {
+fn version_support_reason(
+    current_version: &str,
+    debug_build: bool,
+) -> Option<UpdateSupportReason> {
+    if debug_build {
         return Some(UpdateSupportReason::DevelopmentBuild);
     }
 
-    let Ok(version) = Version::parse(current_version) else {
+    if parse_version(current_version, "current application version").is_err() {
         return Some(UpdateSupportReason::DevelopmentBuild);
-    };
-    if !version.pre.is_empty() || !version.build.is_empty() {
-        return Some(UpdateSupportReason::DevelopmentBuild);
+    }
+
+    None
+}
+
+fn update_support_reason(current_version: &str) -> Option<UpdateSupportReason> {
+    if let Some(reason) = version_support_reason(current_version, cfg!(debug_assertions)) {
+        return Some(reason);
     }
 
     #[cfg(windows)]
@@ -221,16 +240,48 @@ fn update_support_reason(current_version: &str) -> Option<UpdateSupportReason> {
     }
 }
 
-fn parse_stable_version(value: &str, label: &str) -> Result<Version, String> {
+fn parse_version(value: &str, label: &str) -> Result<Version, String> {
     let version =
         Version::parse(value).map_err(|error| format!("The {label} is invalid: {error}"))?;
-    if !version.pre.is_empty() || !version.build.is_empty() {
+    if !version.build.is_empty() {
+        return Err(format!("The {label} must not contain build metadata."));
+    }
+    Ok(version)
+}
+
+fn parse_stable_version(value: &str, label: &str) -> Result<Version, String> {
+    let version = parse_version(value, label)?;
+    if !version.pre.is_empty() {
         return Err(format!("The {label} is not a stable semantic version."));
     }
     Ok(version)
 }
 
+fn parse_channel_version(
+    value: &str,
+    label: &str,
+    channel: UpdateChannel,
+) -> Result<Version, String> {
+    match channel {
+        UpdateChannel::Stable => parse_stable_version(value, label),
+        UpdateChannel::Beta => parse_version(value, label),
+    }
+}
+
 async fn fetch_latest_release(
+    repository: &str,
+    channel: UpdateChannel,
+    resolve_fallback_assets: bool,
+) -> Result<GitHubRelease, String> {
+    match channel {
+        UpdateChannel::Stable => {
+            fetch_latest_stable_release(repository, resolve_fallback_assets).await
+        }
+        UpdateChannel::Beta => fetch_latest_beta_release(repository).await,
+    }
+}
+
+async fn fetch_latest_stable_release(
     repository: &str,
     resolve_fallback_assets: bool,
 ) -> Result<GitHubRelease, String> {
@@ -256,6 +307,41 @@ async fn fetch_latest_release(
             Ok(release)
         }
     }
+}
+
+async fn fetch_latest_beta_release(repository: &str) -> Result<GitHubRelease, String> {
+    validate_repository(repository)?;
+    let url = format!("https://api.github.com/repos/{repository}/releases?per_page=30");
+    let response = successful_get(
+        &url,
+        GITHUB_API_ACCEPT,
+        "fetch GitHub releases metadata",
+        true,
+        Duration::from_secs(12),
+    )
+    .await?;
+    let bytes = response_bytes(
+        response,
+        MAX_RELEASE_METADATA_BYTES,
+        "GitHub releases metadata",
+    )
+    .await?;
+    let releases: Vec<GitHubRelease> = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("GitHub returned invalid releases metadata: {error}"))?;
+    select_latest_beta_release(releases)
+}
+
+fn select_latest_beta_release(releases: Vec<GitHubRelease>) -> Result<GitHubRelease, String> {
+    releases
+        .into_iter()
+        .filter(|release| !release.draft)
+        .filter_map(|release| {
+            let version = release_version(&release, UpdateChannel::Beta).ok()?;
+            Some((version, release))
+        })
+        .max_by(|(left_version, _), (right_version, _)| left_version.cmp(right_version))
+        .map(|(_, release)| release)
+        .ok_or_else(|| "No valid GitHub releases were found for the beta channel.".to_string())
 }
 
 async fn fetch_latest_release_metadata(repository: &str) -> Result<GitHubRelease, String> {
@@ -362,7 +448,7 @@ fn release_from_web_url(repository: &str, url: &str) -> Result<GitHubRelease, St
         prerelease: false,
         assets: Vec::new(),
     };
-    release_version(&release)?;
+    release_version(&release, UpdateChannel::Stable)?;
     Ok(release)
 }
 
@@ -460,12 +546,20 @@ async fn download_bytes(url: &str, maximum_bytes: u64, label: &str) -> Result<Ve
     response_bytes(response, maximum_bytes, label).await
 }
 
-fn release_version(release: &GitHubRelease) -> Result<Version, String> {
+fn release_version(release: &GitHubRelease, channel: UpdateChannel) -> Result<Version, String> {
+    if release.draft {
+        return Err("Draft GitHub releases cannot be used for updates.".to_string());
+    }
+    if channel == UpdateChannel::Stable && release.prerelease {
+        return Err(
+            "GitHub returned a prerelease while checking the stable update channel.".to_string(),
+        );
+    }
     let tag_version = release
         .tag_name
         .strip_prefix('v')
         .ok_or_else(|| "The latest GitHub release tag does not start with v.".to_string())?;
-    parse_stable_version(tag_version, "latest GitHub release version")
+    parse_channel_version(tag_version, "latest GitHub release version", channel)
 }
 
 fn validate_release_assets<'a>(
@@ -1072,50 +1166,195 @@ fn normalize_windows_path(path: &Path) -> String {
 mod tests {
     use super::{
         checksum_file_names, checksum_for_file, classify_update, find_enclosing_macos_app_bundle,
-        is_unwritable_macos_app_location, release_from_web_url, release_version,
-        select_macos_installer, select_windows_installer, truncate_text, validate_repository,
-        GitHubRelease, GitHubReleaseAsset, UpdateCheckResult, UpdateSupportReason,
-        WindowsInstallerKind,
+        is_unwritable_macos_app_location, parse_channel_version, release_from_web_url,
+        release_version, select_latest_beta_release, select_macos_installer,
+        select_windows_installer, truncate_text, validate_release_asset, validate_repository,
+        version_support_reason, GitHubRelease, GitHubReleaseAsset, UpdateChannel,
+        UpdateCheckResult, UpdateSupportReason, WindowsInstallerKind, MAX_INSTALLER_BYTES,
     };
 
     fn asset(name: &str) -> GitHubReleaseAsset {
+        asset_for_tag("v2.0.0", name)
+    }
+
+    fn asset_for_tag(tag: &str, name: &str) -> GitHubReleaseAsset {
         GitHubReleaseAsset {
             name: name.to_string(),
             browser_download_url: format!(
-                "https://github.com/stevennight/NyaMarkdownor/releases/download/v2.0.0/{name}"
+                "https://github.com/stevennight/NyaMarkdownor/releases/download/{tag}/{name}"
             ),
             size: 42,
         }
     }
 
-    #[test]
-    fn parses_stable_release_tags() {
-        let release = GitHubRelease {
-            tag_name: "v2.3.4".to_string(),
-            name: None,
-            body: None,
-            published_at: None,
-            draft: false,
-            prerelease: false,
+    fn release(tag_name: &str, draft: bool, prerelease: bool) -> GitHubRelease {
+        GitHubRelease {
+            tag_name: tag_name.to_string(),
+            name: Some(format!("NyaMarkdownor {tag_name}")),
+            body: Some("Release notes".to_string()),
+            published_at: Some("2026-07-19T00:00:00Z".to_string()),
+            draft,
+            prerelease,
             assets: Vec::new(),
-        };
-        assert_eq!(release_version(&release).unwrap().to_string(), "2.3.4");
+        }
+    }
+
+    #[test]
+    fn serializes_and_deserializes_update_channel() {
+        assert_eq!(UpdateChannel::default(), UpdateChannel::Stable);
+        assert_eq!(
+            serde_json::from_str::<UpdateChannel>("\"stable\"").unwrap(),
+            UpdateChannel::Stable
+        );
+        assert_eq!(
+            serde_json::from_str::<UpdateChannel>("\"beta\"").unwrap(),
+            UpdateChannel::Beta
+        );
+        assert_eq!(
+            serde_json::to_value(UpdateChannel::Stable).unwrap(),
+            serde_json::json!("stable")
+        );
+        assert_eq!(
+            serde_json::to_value(UpdateChannel::Beta).unwrap(),
+            serde_json::json!("beta")
+        );
+    }
+
+    #[test]
+    fn allows_prerelease_versions_in_release_builds() {
+        assert_eq!(
+            version_support_reason("1.1.3", true),
+            Some(UpdateSupportReason::DevelopmentBuild)
+        );
+        assert_eq!(version_support_reason("1.1.3", false), None);
+        assert_eq!(version_support_reason("1.1.3-beta.1", false), None);
+        assert_eq!(
+            version_support_reason("1.1.3+build.42", false),
+            Some(UpdateSupportReason::DevelopmentBuild)
+        );
+        assert_eq!(
+            version_support_reason("invalid", false),
+            Some(UpdateSupportReason::DevelopmentBuild)
+        );
+    }
+
+    #[test]
+    fn parses_release_tags_according_to_channel() {
+        let stable = release("v2.3.4", false, false);
+        assert_eq!(
+            release_version(&stable, UpdateChannel::Stable)
+                .unwrap()
+                .to_string(),
+            "2.3.4"
+        );
+        assert_eq!(
+            release_version(&stable, UpdateChannel::Beta)
+                .unwrap()
+                .to_string(),
+            "2.3.4"
+        );
+
+        let beta = release("v2.3.4-beta.1", false, true);
+        assert!(release_version(&beta, UpdateChannel::Stable).is_err());
+        assert_eq!(
+            release_version(&beta, UpdateChannel::Beta)
+                .unwrap()
+                .to_string(),
+            "2.3.4-beta.1"
+        );
+
+        let untagged_prerelease = release("v2.3.4", false, true);
+        assert!(release_version(&untagged_prerelease, UpdateChannel::Stable).is_err());
+
+        let draft = release("v2.3.4-beta.2", true, true);
+        assert!(release_version(&draft, UpdateChannel::Beta).is_err());
+        assert!(release_version(&draft, UpdateChannel::Stable).is_err());
+    }
+
+    #[test]
+    fn parses_requested_versions_according_to_channel() {
+        assert_eq!(
+            parse_channel_version("1.1.3", "requested", UpdateChannel::Stable)
+                .unwrap()
+                .to_string(),
+            "1.1.3"
+        );
+        assert!(parse_channel_version("1.1.3-beta.1", "requested", UpdateChannel::Stable).is_err());
+        assert_eq!(
+            parse_channel_version("1.1.3-beta.1", "requested", UpdateChannel::Beta)
+                .unwrap()
+                .to_string(),
+            "1.1.3-beta.1"
+        );
+        assert!(parse_channel_version("1.1.3+meta", "requested", UpdateChannel::Beta).is_err());
+    }
+
+    #[test]
+    fn selects_highest_semver_release_for_beta_channel() {
+        let highest_beta = select_latest_beta_release(vec![
+            release("v1.1.3-beta.2", false, true),
+            release("v2.0.0", true, false),
+            release("v1.1.3-beta.10", false, true),
+            release("v1.1.3-beta.1", false, true),
+            release("v1.1.2", false, false),
+            release("not-a-semver-tag", false, false),
+        ])
+        .unwrap();
+        assert_eq!(highest_beta.tag_name, "v1.1.3-beta.10");
+
+        let stable_beats_prerelease = select_latest_beta_release(vec![
+            release("v1.1.3-beta.10", false, true),
+            release("v1.1.3", false, false),
+        ])
+        .unwrap();
+        assert_eq!(stable_beats_prerelease.tag_name, "v1.1.3");
+
+        let next_beta_beats_previous_stable = select_latest_beta_release(vec![
+            release("v1.1.3", false, false),
+            release("v1.2.0-beta.1", false, true),
+        ])
+        .unwrap();
+        assert_eq!(next_beta_beats_previous_stable.tag_name, "v1.2.0-beta.1");
+
+        assert!(select_latest_beta_release(vec![
+            release("v2.0.0", true, false),
+            release("latest", false, false),
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn classifies_updates_across_stable_and_beta_channels() {
+        let beta_1 = release("v1.1.3-beta.1", false, true);
+        let beta_2 = release("v1.1.3-beta.2", false, true);
+        let stable_113 = release("v1.1.3", false, false);
+        let stable_112 = release("v1.1.2", false, false);
+
+        assert!(matches!(
+            classify_update("1.1.2", &beta_1, UpdateChannel::Beta).unwrap(),
+            UpdateCheckResult::Available { version, .. } if version == "1.1.3-beta.1"
+        ));
+        assert!(matches!(
+            classify_update("1.1.3-beta.1", &beta_2, UpdateChannel::Beta).unwrap(),
+            UpdateCheckResult::Available { version, .. } if version == "1.1.3-beta.2"
+        ));
+        assert!(matches!(
+            classify_update("1.1.3-beta.10", &stable_113, UpdateChannel::Stable).unwrap(),
+            UpdateCheckResult::Available { version, .. } if version == "1.1.3"
+        ));
+        assert!(matches!(
+            classify_update("1.1.3-beta.1", &stable_112, UpdateChannel::Stable).unwrap(),
+            UpdateCheckResult::UpToDate { current_version } if current_version == "1.1.3-beta.1"
+        ));
+        assert!(classify_update("1.1.2", &beta_1, UpdateChannel::Stable).is_err());
     }
 
     #[test]
     fn version_checks_do_not_depend_on_installer_metadata() {
-        let release = GitHubRelease {
-            tag_name: "v2.0.0".to_string(),
-            name: Some("NyaMarkdownor v2.0.0".to_string()),
-            body: Some("Release notes".to_string()),
-            published_at: Some("2026-07-19T00:00:00Z".to_string()),
-            draft: false,
-            prerelease: false,
-            assets: Vec::new(),
-        };
+        let release = release("v2.0.0", false, false);
 
         assert!(matches!(
-            classify_update("1.0.5", &release).unwrap(),
+            classify_update("1.0.5", &release, UpdateChannel::Stable).unwrap(),
             UpdateCheckResult::Available { version, .. } if version == "2.0.0"
         ));
     }
@@ -1259,6 +1498,59 @@ mod tests {
             "NyaMarkdownor_1.1.1_universal.dmg"
         );
         assert!(select_macos_installer(&[asset("NyaMarkdownor_1.1.1_x64.msi")], "aarch64").is_none());
+    }
+
+    #[test]
+    fn selects_and_validates_prerelease_installer_assets() {
+        let architecture = std::env::consts::ARCH;
+        let marker = match architecture {
+            "x86_64" => "x64",
+            "x86" => "x86",
+            "aarch64" => "aarch64",
+            _ => "x64",
+        };
+        let win_msi = asset_for_tag(
+            "v1.1.3-beta.1",
+            &format!("NyaMarkdownor_1.1.3-beta.1_{marker}_en-US.msi"),
+        );
+        let win_nsis = asset_for_tag(
+            "v1.1.3-beta.1",
+            &format!("NyaMarkdownor_1.1.3-beta.1_{marker}-setup.exe"),
+        );
+        let mac_arm = asset_for_tag("v1.1.3-beta.1", "NyaMarkdownor_1.1.3-beta.1_aarch64.dmg");
+        let mac_universal =
+            asset_for_tag("v1.1.3-beta.1", "NyaMarkdownor_1.1.3-beta.1_universal.dmg");
+        let assets = vec![win_msi.clone(), win_nsis.clone(), mac_arm.clone(), mac_universal];
+
+        if matches!(architecture, "x86_64" | "x86" | "aarch64") {
+            assert_eq!(
+                select_windows_installer(&assets, WindowsInstallerKind::Msi)
+                    .unwrap()
+                    .name,
+                win_msi.name
+            );
+            assert_eq!(
+                select_windows_installer(&assets, WindowsInstallerKind::Nsis)
+                    .unwrap()
+                    .name,
+                win_nsis.name
+            );
+        }
+
+        assert_eq!(
+            select_macos_installer(&assets, "aarch64").unwrap().name,
+            "NyaMarkdownor_1.1.3-beta.1_aarch64.dmg"
+        );
+        assert_eq!(
+            select_macos_installer(&assets, "x86_64").unwrap().name,
+            "NyaMarkdownor_1.1.3-beta.1_universal.dmg"
+        );
+        assert!(validate_release_asset(
+            "stevennight/NyaMarkdownor",
+            &mac_arm,
+            MAX_INSTALLER_BYTES
+        )
+        .is_ok());
     }
 
     #[test]

@@ -13,7 +13,7 @@ import {
   X,
   type LucideIcon
 } from "lucide-react";
-import type { BackupPreferences, EditorDensity, LanguagePreference, TableHeightMode, ThemeMode, ViewMode } from "../types";
+import type { BackupPreferences, EditorDensity, LanguagePreference, TableHeightMode, ThemeMode, UpdateChannel, ViewMode } from "../types";
 import type { BuildInfo } from "../lib/buildInfo";
 import type { ApplicationUpdateState } from "../lib/appUpdates";
 import type { FileAssociationScope } from "../lib/fileIo";
@@ -38,6 +38,7 @@ type SettingsDialogProps = {
   backupPreferences: BackupPreferences;
   backupDirectoryAvailable: boolean;
   buildInfo: BuildInfo;
+  updateChannel: UpdateChannel;
   applicationUpdate: ApplicationUpdateState;
   t: Translator;
   onClose: () => void;
@@ -56,6 +57,7 @@ type SettingsDialogProps = {
   onChooseBackupDirectory: () => void;
   onResetBackupDirectory: () => void;
   onBackupPreferencesChange: (value: BackupPreferences) => void;
+  onUpdateChannelChange: (value: UpdateChannel) => void;
   onCheckForUpdates: () => void;
   onInstallUpdate: (version: string) => void;
   onOpenReleasePage: () => void;
@@ -87,6 +89,7 @@ export function SettingsDialog({
   backupPreferences,
   backupDirectoryAvailable,
   buildInfo,
+  updateChannel,
   applicationUpdate,
   t,
   onClose,
@@ -105,6 +108,7 @@ export function SettingsDialog({
   onChooseBackupDirectory,
   onResetBackupDirectory,
   onBackupPreferencesChange,
+  onUpdateChannelChange,
   onCheckForUpdates,
   onInstallUpdate,
   onOpenReleasePage,
@@ -475,6 +479,18 @@ export function SettingsDialog({
                 </section>
                 <section className="settings-section">
                   <div className="settings-row">
+                    <span>{t("Update channel")}</span>
+                    <SegmentedControl
+                      value={updateChannel}
+                      disabled={applicationUpdate.status === "installing"}
+                      options={[
+                        ["stable", t("Stable")],
+                        ["beta", t("Beta")]
+                      ]}
+                      onChange={(value) => onUpdateChannelChange(value as UpdateChannel)}
+                    />
+                  </div>
+                  <div className="settings-row">
                     <span>{t("Updates")}</span>
                     <div className="settings-update-control">
                       <div className="settings-update-status">
@@ -534,10 +550,11 @@ function applicationUpdateLabel(state: ApplicationUpdateState, t: Translator): s
 type SegmentedControlProps = {
   value: string;
   options: [string, string][];
+  disabled?: boolean;
   onChange: (value: string) => void;
 };
 
-function SegmentedControl({ value, options, onChange }: SegmentedControlProps) {
+function SegmentedControl({ value, options, disabled = false, onChange }: SegmentedControlProps) {
   return (
     <div className="settings-segmented">
       {options.map(([optionValue, label]) => (
@@ -545,6 +562,7 @@ function SegmentedControl({ value, options, onChange }: SegmentedControlProps) {
           key={optionValue}
           className={value === optionValue ? "active" : ""}
           type="button"
+          disabled={disabled}
           onClick={() => onChange(optionValue)}
         >
           {label}

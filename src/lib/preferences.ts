@@ -1,4 +1,4 @@
-import type { AppPreferences, BackupPreferences, ChromeStyle, EditorDensity, LanguagePreference, SidebarPage, TableHeightMode, ThemeMode, ViewMode } from "../types";
+import type { AppPreferences, BackupPreferences, ChromeStyle, EditorDensity, LanguagePreference, SidebarPage, TableHeightMode, ThemeMode, UpdateChannel, ViewMode } from "../types";
 import { queueDesktopStoreTextWrite, readDesktopStoreText } from "./desktopStore";
 import { defaultPaneLayout, normalizePaneLayout } from "./paneLayout";
 
@@ -47,7 +47,8 @@ export const defaultPreferences: AppPreferences = {
   tableHeightMode: "full",
   tableMaxHeightVh: 60,
   paneLayout: defaultPaneLayout,
-  backup: defaultBackupPreferences
+  backup: defaultBackupPreferences,
+  updateChannel: null
 };
 
 export function loadPreferences(): AppPreferences {
@@ -122,7 +123,8 @@ export function normalizePreferences(value: PreferencesInput): AppPreferences {
     tableHeightMode: isTableHeightMode(value.tableHeightMode) ? value.tableHeightMode : defaultPreferences.tableHeightMode,
     tableMaxHeightVh: clampNumber(value.tableMaxHeightVh, 30, 80, defaultPreferences.tableMaxHeightVh),
     paneLayout: normalizePaneLayout(value.paneLayout),
-    backup: normalizeBackupPreferences(value.backup)
+    backup: normalizeBackupPreferences(value.backup),
+    updateChannel: isUpdateChannel(value.updateChannel) ? value.updateChannel : defaultPreferences.updateChannel
   };
 }
 
@@ -203,6 +205,10 @@ function isEditorDensity(value: unknown): value is EditorDensity {
 
 function isTableHeightMode(value: unknown): value is TableHeightMode {
   return value === "full" || value === "scroll";
+}
+
+function isUpdateChannel(value: unknown): value is UpdateChannel {
+  return value === "stable" || value === "beta";
 }
 
 function normalizePreviousDirectories(value: unknown): string[] {

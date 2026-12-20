@@ -1,8 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { UpdateChannel } from "../types";
 import { bundledBuildInfo } from "./buildInfo";
 import { isTauriRuntime } from "./fileIo";
 
+export type { UpdateChannel };
+
 export type UpdateSupportReason = "developmentBuild" | "notInstalled" | "unsupportedPlatform";
+
+const SEMVER_PRERELEASE_PATTERN = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+export function isPrereleaseVersion(version: string): boolean {
+  return SEMVER_PRERELEASE_PATTERN.test(version.trim());
+}
+
+export function defaultUpdateChannelForVersion(version: string = bundledBuildInfo.version): UpdateChannel {
+  return isPrereleaseVersion(version) ? "beta" : "stable";
+}
+
+export function resolveUpdateChannel(
+  preference: UpdateChannel | null | undefined,
+  version: string = bundledBuildInfo.version
+): UpdateChannel {
+  if (preference === "stable" || preference === "beta") return preference;
+  return defaultUpdateChannelForVersion(version);
+}
 
 export type UpdateCheckResult =
   | {
@@ -30,7 +51,9 @@ export type ApplicationUpdateState =
   | { status: "installing"; version: string }
   | { status: "error"; message: string };
 
-export async function checkForApplicationUpdates(): Promise<UpdateCheckResult> {
+export async function checkForApplicationUpdates(
+  channel: UpdateChannel = defaultUpdateChannelForVersion()
+): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
       status: "unsupported",
@@ -38,12 +61,15 @@ export async function checkForApplicationUpdates(): Promise<UpdateCheckResult> {
       reason: "unsupportedPlatform"
     };
   }
-  return normalizeUpdateCheckResult(await invoke<unknown>("check_for_updates"));
+  return normalizeUpdateCheckResult(await invoke<unknown>("check_for_updates", { channel }));
 }
 
-export async function downloadAndInstallApplicationUpdate(version: string): Promise<void> {
+export async function downloadAndInstallApplicationUpdate(
+  version: string,
+  channel: UpdateChannel = defaultUpdateChannelForVersion()
+): Promise<void> {
   if (!isTauriRuntime()) throw new Error("Automatic updates require the installed desktop app.");
-  await invoke("download_and_install_update", { version });
+  await invoke("download_and_install_update", { version, channel });
 }
 
 export function normalizeUpdateCheckResult(value: unknown): UpdateCheckResult {

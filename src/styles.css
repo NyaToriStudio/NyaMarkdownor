@@ -3744,6 +3744,11 @@ kbd {
   color: #ffffff;
 }
 
+.settings-segmented button:disabled {
+  cursor: default;
+  opacity: 0.62;
+}
+
 .settings-action {
   display: inline-flex;
   align-items: center;

@@ -88,16 +88,33 @@ fn get_build_info() -> BuildInfo {
 }
 
 #[tauri::command]
-async fn check_for_updates() -> Result<updater::UpdateCheckResult, String> {
+async fn check_for_updates(
+    channel: Option<updater::UpdateChannel>,
+) -> Result<updater::UpdateCheckResult, String> {
     let info = build_info();
-    updater::check_for_updates(&info.version, &info.update_repository).await
+    updater::check_for_updates(
+        &info.version,
+        &info.update_repository,
+        channel.unwrap_or_default(),
+    )
+    .await
 }
 
 #[tauri::command]
-async fn download_and_install_update(app: AppHandle, version: String) -> Result<(), String> {
+async fn download_and_install_update(
+    app: AppHandle,
+    version: String,
+    channel: Option<updater::UpdateChannel>,
+) -> Result<(), String> {
     let info = build_info();
-    updater::download_and_install_update(&app, &info.version, &info.update_repository, &version)
-        .await
+    updater::download_and_install_update(
+        &app,
+        &info.version,
+        &info.update_repository,
+        &version,
+        channel.unwrap_or_default(),
+    )
+    .await
 }
 
 #[derive(serde::Serialize)]

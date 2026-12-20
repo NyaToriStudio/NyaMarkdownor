@@ -6,6 +6,8 @@ export type ChromeStyle = "workbench" | "writing";
 
 export type LanguagePreference = "system" | "zh-CN" | "en";
 
+export type UpdateChannel = "stable" | "beta";
+
 export type AppLocale = Exclude<LanguagePreference, "system">;
 
 export type MarkdownLineEnding = "lf" | "crlf";
@@ -56,6 +58,7 @@ export type AppPreferences = {
   tableMaxHeightVh: number;
   paneLayout: PaneLayout;
   backup: BackupPreferences;
+  updateChannel: UpdateChannel | null;
 };
 
 export type MarkdownDocument = {

@@ -177,6 +177,17 @@ describe("preferences", () => {
     expect(normalizePreferences({ language: "unknown" as "en" }).language).toBe("system");
   });
 
+  it("migrates and persists explicit update channel preferences", () => {
+    expect(defaultPreferences.updateChannel).toBeNull();
+    expect(normalizePreferences({ theme: "dark" }).updateChannel).toBeNull();
+    expect(normalizePreferences({ updateChannel: "stable" }).updateChannel).toBe("stable");
+    expect(normalizePreferences({ updateChannel: "beta" }).updateChannel).toBe("beta");
+    expect(normalizePreferences({ updateChannel: "nightly" as never }).updateChannel).toBeNull();
+
+    const record = createPreferencesRecord({ updateChannel: "beta" }, 123);
+    expect(parsePreferencesRecord(JSON.stringify(record))).toEqual(record);
+  });
+
   it("clamps editor ergonomics settings to supported ranges", () => {
     const normalized = normalizePreferences({
       sidebarVisible: false,

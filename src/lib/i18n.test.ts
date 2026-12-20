@@ -35,6 +35,12 @@ describe("i18n", () => {
     expect(createTranslator("zh-CN")("Reload from disk")).toBe("从磁盘重新加载");
     expect(createTranslator("zh-CN")("About")).toBe("关于");
     expect(createTranslator("zh-CN")("Build date")).toBe("构建时间");
+    expect(createTranslator("zh-CN")("Update channel")).toBe("更新通道");
+    expect(createTranslator("zh-CN")("Stable")).toBe("稳定版");
+    expect(createTranslator("zh-CN")("Beta")).toBe("Beta 版");
+    expect(createTranslator("en")("Update channel")).toBe("Update channel");
+    expect(createTranslator("en")("Stable")).toBe("Stable");
+    expect(createTranslator("en")("Beta")).toBe("Beta");
     expect(createTranslator("zh-CN")("Scroll long tables")).toBe("长表格内部滚动");
     expect(createTranslator("zh-CN")("Backup location")).toBe("备份位置");
     expect(createTranslator("zh-CN")("System local data")).toBe("系统本地数据目录");
