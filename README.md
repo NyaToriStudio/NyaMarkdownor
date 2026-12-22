@@ -16,7 +16,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the current architecture an
 
 ## Downloads
 
-Installers for Windows, macOS, and Linux are published on [GitHub Releases](https://github.com/stevennight/NyaMarkdownor/releases/latest), together with `SHA256SUMS` for verification.
+Installers for Windows, macOS, and Linux are published on [GitHub Releases](https://github.com/NyaToriStudio/NyaMarkdownor/releases/latest), together with `SHA256SUMS` for verification.
 
 ## Development
 

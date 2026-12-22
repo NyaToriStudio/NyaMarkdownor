@@ -8,7 +8,7 @@ NyaMarkdownor 是一款本地优先的跨平台 Markdown 桌面编辑器，支�
 
 ## 下载
 
-Windows、macOS 和 Linux 安装包发布在 [GitHub Releases](https://github.com/stevennight/NyaMarkdownor/releases/latest)，并附带 `SHA256SUMS` 校验文件。
+Windows、macOS 和 Linux 安装包发布在 [GitHub Releases](https://github.com/NyaToriStudio/NyaMarkdownor/releases/latest)，并附带 `SHA256SUMS` 校验文件。
 
 ## 主要能力
 

@@ -29,7 +29,7 @@ const MAX_WORKSPACE_FILES: usize = 800;
 const SUPPORTED_MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkdn", "mdwn", "txt"];
 const LINUX_DESKTOP_ENTRY: &str = "io.github.stevennight.nyamarkdownor.desktop";
 const FILE_CHANGED_DURING_SAVE_ERROR: &str = "File changed on disk before save.";
-const DEFAULT_UPDATE_REPOSITORY: &str = "stevennight/NyaMarkdownor";
+const DEFAULT_UPDATE_REPOSITORY: &str = "NyaToriStudio/NyaMarkdownor";
 #[cfg(windows)]
 const CP_GBK: u32 = 936;
 #[cfg(windows)]

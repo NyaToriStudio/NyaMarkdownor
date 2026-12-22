@@ -16,7 +16,7 @@ const buildInfo = {
   version: environmentValue("NYAMARKDOWNOR_VERSION") || `${packageVersion}-dev`,
   commit: environmentValue("NYAMARKDOWNOR_COMMIT"),
   buildDate: environmentValue("NYAMARKDOWNOR_BUILD_DATE") || new Date().toISOString(),
-  updateRepository: environmentValue("NYAMARKDOWNOR_UPDATE_REPOSITORY") || "stevennight/NyaMarkdownor"
+  updateRepository: environmentValue("NYAMARKDOWNOR_UPDATE_REPOSITORY") || "NyaToriStudio/NyaMarkdownor"
 };
 
 export default defineConfig({

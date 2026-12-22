@@ -16,7 +16,7 @@ const developmentBuildInfo: BuildInfo = {
   version: "1.0.3-dev",
   commit: "",
   buildDate: "",
-  updateRepository: "stevennight/NyaMarkdownor"
+  updateRepository: "NyaToriStudio/NyaMarkdownor"
 };
 
 function valueOrFallback(value: unknown, fallback: string): string {

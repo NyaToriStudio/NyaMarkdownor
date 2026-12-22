@@ -8,13 +8,13 @@ describe("normalizeBuildInfo", () => {
       version: " 1.2.3 ",
       commit: " abc123 ",
       buildDate: " 2026-07-12T00:00:00Z ",
-      updateRepository: " stevennight/NyaMarkdownor "
+      updateRepository: " NyaToriStudio/NyaMarkdownor "
     })).toEqual({
       name: "NyaMarkdownor",
       version: "1.2.3",
       commit: "abc123",
       buildDate: "2026-07-12T00:00:00Z",
-      updateRepository: "stevennight/NyaMarkdownor"
+      updateRepository: "NyaToriStudio/NyaMarkdownor"
     });
   });
 
@@ -24,7 +24,7 @@ describe("normalizeBuildInfo", () => {
       version: "2.0.0-dev",
       commit: "local",
       buildDate: "2026-07-12T00:00:00Z",
-      updateRepository: "stevennight/NyaMarkdownor"
+      updateRepository: "NyaToriStudio/NyaMarkdownor"
     };
 
     expect(normalizeBuildInfo({ version: "" }, fallback)).toEqual(fallback);

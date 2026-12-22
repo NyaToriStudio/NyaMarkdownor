@@ -1181,7 +1181,7 @@ mod tests {
         GitHubReleaseAsset {
             name: name.to_string(),
             browser_download_url: format!(
-                "https://github.com/stevennight/NyaMarkdownor/releases/download/{tag}/{name}"
+                "https://github.com/NyaToriStudio/NyaMarkdownor/releases/download/{tag}/{name}"
             ),
             size: 42,
         }
@@ -1406,33 +1406,33 @@ mod tests {
     #[test]
     fn parses_the_trusted_latest_release_redirect() {
         let release = release_from_web_url(
-            "stevennight/NyaMarkdownor",
-            "https://github.com/stevennight/NyaMarkdownor/releases/tag/v2.3.4",
+            "NyaToriStudio/NyaMarkdownor",
+            "https://github.com/NyaToriStudio/NyaMarkdownor/releases/tag/v2.3.4",
         )
         .unwrap();
         assert_eq!(release.tag_name, "v2.3.4");
 
         assert!(release_from_web_url(
-            "stevennight/NyaMarkdownor",
-            "https://example.com/stevennight/NyaMarkdownor/releases/tag/v2.3.4",
+            "NyaToriStudio/NyaMarkdownor",
+            "https://example.com/NyaToriStudio/NyaMarkdownor/releases/tag/v2.3.4",
         )
         .is_err());
         assert!(release_from_web_url(
-            "stevennight/NyaMarkdownor",
+            "NyaToriStudio/NyaMarkdownor",
             "https://github.com/other/project/releases/tag/v2.3.4",
         )
         .is_err());
         assert!(release_from_web_url(
-            "stevennight/NyaMarkdownor",
-            "https://github.com/stevennight/NyaMarkdownor/releases/tag/latest",
+            "NyaToriStudio/NyaMarkdownor",
+            "https://github.com/NyaToriStudio/NyaMarkdownor/releases/tag/latest",
         )
         .is_err());
     }
 
     #[test]
     fn rejects_untrusted_repository_shapes() {
-        assert!(validate_repository("stevennight/NyaMarkdownor").is_ok());
-        assert!(validate_repository("https://github.com/stevennight/NyaMarkdownor").is_err());
+        assert!(validate_repository("NyaToriStudio/NyaMarkdownor").is_ok());
+        assert!(validate_repository("https://github.com/NyaToriStudio/NyaMarkdownor").is_err());
         assert!(validate_repository("owner/repo/extra").is_err());
         assert!(validate_repository("owner/repo?redirect=elsewhere").is_err());
     }
@@ -1546,7 +1546,7 @@ mod tests {
             "NyaMarkdownor_1.1.3-beta.1_universal.dmg"
         );
         assert!(validate_release_asset(
-            "stevennight/NyaMarkdownor",
+            "NyaToriStudio/NyaMarkdownor",
             &mac_arm,
             MAX_INSTALLER_BYTES
         )
